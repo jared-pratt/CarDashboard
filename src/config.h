@@ -38,6 +38,9 @@
 #define PID_TEST    0
 // Print every ELM327 command/response to Serial (slows polling a little)
 #define OBD_DEBUG   0
+// Auto-detected polling speed-ups (response-count suffix, multi-PID requests).
+// Set 0 if your adapter misbehaves with them.
+#define OBD_FAST_MODES 1
 
 // ── 2006 Toyota Corolla CE — C60 MT ──────────────────────────────────
 // Speed correction: OBD speed under-reads with larger tires.

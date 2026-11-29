@@ -70,10 +70,18 @@ public:
     for(int i=0;i<P_COUNT;i++){ val[i]=NAN; raw[i]=0; at[i]=0; tried[i]=0; fails[i]=0; }
   }
 
+  // Start the BLE stack. Called first thing in setup() so Bluetooth gets its
+  // memory before the display buffers take theirs.
+  void initBLE(){
+    if(_bleStarted) return;
+    Serial.printf("Heap before BLE: %u\n",(unsigned)ESP.getFreeHeap());
+    BLEDevice::init("CarCoach"); _bleStarted=true;
+    Serial.printf("Heap after BLE:  %u\n",(unsigned)ESP.getFreeHeap());
+  }
   bool begin(){
     Serial.println(); Serial.println("===== BLE OBD START =====");
     Serial.printf("Looking for BLE OBD device named: %s\n",ELM327_BT_NAME);
-    if(!_bleStarted){BLEDevice::init("CarCoach");_bleStarted=true;}
+    initBLE();
     link=LINK_SCAN;
     if(!_findDevice()){Serial.println("BLE scan failed.");connected=false;return false;}
     Serial.printf("Found BLE OBD device at: %s\n",_addr.c_str());
@@ -154,6 +162,14 @@ public:
     return got;
   }
 
+  // One-line health report (printed every 10 s by obdTask)
+  void logStatus(){
+    static const char* L[]={"scanning","init","ok","car silent","resetting"};
+    Serial.printf("[obd] link %s | fast: suffix %s multi %s | pids %s | no-prompt %u | resets %u | rpm %s (age %lu ms) | last reply: '%s'\n",
+      L[link<5?link:0],suffix?"on":"off",multi?"on":"off",supKnown?"known":"unknown",noPrompt,recoveries,
+      isnan(val[P_RPM])?"--":String((int)val[P_RPM]).c_str(),at[P_RPM]?(unsigned long)(millis()-at[P_RPM]):0UL,_lastReply.c_str());
+  }
+
   // True when the adapter has stopped completing commands (needs a reset)
   bool wedged() const { return connected&&noPrompt>=6; }
   // Software "unplug": reset the ELM327 and re-run init. If that fails, or it
@@ -228,6 +244,7 @@ private:
   BLERemoteCharacteristic* _notifyChar=nullptr;
   String _addr,_warmup;
   uint8_t multiMiss=0, suffixMiss=0, _connFails=0;
+  String _lastReply;
   static int _dataLen(int pid){
     switch(pid){ case 0x04: case 0x05: case 0x0D: case 0x0E: case 0x0F: case 0x11: case 0x33: return 1;
                  case 0x0C: case 0x10: case 0x1F: case 0x31: case 0x3C: case 0x42: case 0x43: case 0x44: return 2;
@@ -249,6 +266,7 @@ private:
   }
   void _detectFast(){
     suffix=false; multi=false; multiMiss=suffixMiss=0;
+    if(!OBD_FAST_MODES){ fastProbed=true; Serial.println("Fast polling: disabled in config"); return; }
     float v; uint32_t r;
     // response-count suffix: must give the same answer as the plain request
     String a=_cmd("010C1\r",500);
@@ -389,11 +407,16 @@ private:
   bool _readPID(uint8_t pid,float& out,uint32_t& rawOut){
     char buf[10];snprintf(buf,sizeof(buf),"01%02X%s\r",pid,suffix?"1":"");
     String resp=_cmd(buf,250,true);
-    if(suffix&&resp.indexOf("?")>=0&&++suffixMiss>=2){ suffix=false; Serial.println("Count suffix rejected — disabled"); }
+    { String t=resp; t.replace("\r"," "); t.trim(); _lastReply=t.substring(0,40); }
     if(!resp.length())return false;
     if(resp.indexOf("NO DATA")>=0||resp.indexOf("UNABLE")>=0||
        resp.indexOf("STOPPED")>=0||resp.indexOf("?")>=0)return false;
     bool ok=false;float parsed=_parseStrict(pid,resp,ok,rawOut);
+    if(suffix){
+      // the adapter accepted "...1" at connect but answers other requests badly: stop using it
+      bool junk=!ok&&resp.length()&&resp.indexOf("NO DATA")<0&&resp.indexOf("SEARCHING")<0&&resp.indexOf("UNABLE")<0;
+      if(ok) suffixMiss=0; else if(junk&&++suffixMiss>=3){ suffix=false; Serial.println("Count suffix misbehaving — disabled"); }
+    }
     if(!ok){ OBD_LOG("Parse failed for PID %02X resp: %s\n",pid,resp.c_str()); return false; }
     out=parsed;return true;
   }
@@ -440,9 +463,10 @@ private:
                  case 0x03: case 0x0C: case 0x10: case 0x15: case 0x1F: case 0x31: case 0x3C: case 0x42: case 0x43: case 0x44: return 2;
                  default: return 1; }
   }
-  // Accept a reply only from a line that starts with "41 <pid>" and has every data
-  // byte. (The old parser took "41xx" anywhere in the text, so a stray or late
-  // reply could be read as the wrong value.)
+  // Accept a reply only from a line where "41 <pid>" is the first service byte
+  // (optionally after an ECU address, for adapters that ignore ATH0) and every
+  // data byte is present. The old parser took "41xx" anywhere in the text, so
+  // the data bytes of a different reply could be read as this PID.
   float _parseStrict(uint8_t pid,const String& resp,bool& ok,uint32_t& rawOut){
     ok=false; char hdr[5]; snprintf(hdr,sizeof(hdr),"41%02X",pid);
     int need=4+2*_fullLen(pid), start=0;
@@ -451,10 +475,12 @@ private:
       String ln=resp.substring(start,e); start=e+1;
       ln.replace(" ",""); ln.replace("\n",""); ln.toUpperCase(); ln.trim();
       if(ln.length()>=2&&ln[1]==':') ln=ln.substring(2);          // CAN frame prefix
-      if(!ln.startsWith(hdr)||(int)ln.length()<need) continue;
-      bool hex=true; for(int i=0;i<need;i++){ char c=ln[i]; if(!isxdigit((unsigned char)c)){ hex=false; break; } }
+      int o=ln.indexOf(hdr);
+      if(o<0||(o>0&&(o>12||ln.startsWith("41")))) continue;   // a line starting with another 41xx is a different reply
+      if((int)ln.length()<o+need) continue;
+      bool hex=true; for(int i=0;i<o+need;i++){ char c=ln[i]; if(!isxdigit((unsigned char)c)){ hex=false; break; } }
       if(!hex) continue;
-      String one=ln.substring(0,need);
+      String one=ln.substring(o,o+need);
       float v=_parse(pid,one,ok,rawOut);
       if(ok) return v;
     }

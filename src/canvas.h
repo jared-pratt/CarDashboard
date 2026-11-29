@@ -85,7 +85,12 @@ public:
     setDim(256);
     buf[0]=(uint16_t*)CANVAS_ALLOC(W*BAND*2);
     if(!buf[0]) return false;
+    // second buffer only if enough RAM is left for the tasks + BLE connections
+#if defined(ESP_PLATFORM)
+    if(heap_caps_get_free_size(MALLOC_CAP_8BIT)>(size_t)(W*BAND*2+90000)) buf[1]=(uint16_t*)CANVAS_ALLOC(W*BAND*2);
+#else
     buf[1]=(uint16_t*)CANVAS_ALLOC(W*BAND*2);
+#endif
     dual=buf[1]!=nullptr;
     use(0);
     return true;

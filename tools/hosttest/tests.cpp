@@ -22,6 +22,8 @@ struct FakeCar : FakeElmIface {
   bool can=false, off=false, wedged=false, wedgeSurvivesReset=false, searched=false;
   std::map<int,int> reads; bool suffixOk=true; int suffixUsed=0, multiReqs=0;
   std::map<int,std::string> inject;   // one-shot raw reply for a PID
+  bool headers=false;                 // adapter ignores ATH0 (prefixes an ECU address)
+  int suffixGoodFor=-1;               // suffix works for this many requests, then garbles (-1 = always)
   static std::string hx(int v){ char b[4]; snprintf(b,sizeof(b),"%02X",v&255); return b; }
   std::string bitmap(int base){
     uint32_t m=0;
@@ -72,7 +74,8 @@ struct FakeCar : FakeElmIface {
     if(c=="04"){ dtcs.clear(); mil=false; return "44\r\r"; }
     if(c.size()>=4&&c.rfind("01",0)==0){
       std::string body=c.substr(2);
-      if(body.size()%2==1){ if(!suffixOk) return "?\r\r"; body.pop_back(); suffixUsed++; }
+      if(body.size()%2==1){ if(!suffixOk) return "?\r\r"; body.pop_back(); suffixUsed++;
+        if(suffixGoodFor==0) return "7F0112\r\r"; if(suffixGoodFor>0) suffixGoodFor--; }
       std::vector<int> pids; for(size_t i=0;i+2<=body.size();i+=2) pids.push_back(strtol(body.substr(i,2).c_str(),nullptr,16));
       if(pids.empty()) return "?\r\r";
       for(int p:pids) reads[p]++;
@@ -91,6 +94,7 @@ struct FakeCar : FakeElmIface {
         return out+"\r";
       }
       if(!sup.count(pid)) return pre+"NO DATA\r\r";
+      if(headers) return pre+"486B10"+pidResp(pid)+"5A\r\r";
       return pre+pidResp(pid)+"\r\r";      // K-line: only the first PID answers
     }
     return "?\r\r";
@@ -214,6 +218,20 @@ static void testCoolant(){
   car.coolant=92; t0=millis(); while(millis()-t0<8000) obdStep();
   CHECK(!tel.d.overheat,"and clears once it cools");
   page[2]=0;
+}
+static void testAdapterQuirks(){
+  puts("[obd] adapter quirks: headers left on, flaky count suffix");
+  car=FakeCar(); car.headers=true; g_elm=&car; obd=OBDReader(); obd.begin(); car.rpm=2222; car.kph=77;
+  CHECK(obd.read(P_RPM)&&NEAR(obd.val[P_RPM],2222,0.3),"K-line reply with ECU address prefix accepted (%.0f)",obd.val[P_RPM]);
+  CHECK(obd.read(P_SPEED)&&obd.val[P_SPEED]==77,"speed with headers on");
+  car=FakeCar(); obd=OBDReader(); obd.begin();
+  car.inject[0x0C]="7E804410C1AF8\r\r"; CHECK(obd.read(P_RPM)&&NEAR(obd.val[P_RPM],0x1AF8/4.0,0.01),"CAN reply with 7E8 header accepted");
+  car.inject[0x05]="410C4105\r\r";      CHECK(!obd.read(P_COOLANT),"misaligned reply still rejected");
+  car=FakeCar(); car.suffixGoodFor=2; obd=OBDReader(); obd.begin();
+  CHECK(obd.suffix,"suffix looked fine at connect");
+  int okN=0; for(int i=0;i<10;i++) okN+=obd.read(P_RPM);
+  CHECK(!obd.suffix&&okN>=6,"garbled suffix replies → suffix switched off, reads recover (%d/10 ok)",okN);
+  car=FakeCar(); obd=OBDReader(); obd.begin();
 }
 static void testDTC(){
   puts("[obd] trouble codes: K-line, CAN single/multi-frame, clear");
@@ -527,6 +545,7 @@ int main(int argc,char** argv){
   testFastPolling();
   testGears();
   testCoolant();
+  testAdapterQuirks();
   testDTC();
   testLink();
   testDrive();

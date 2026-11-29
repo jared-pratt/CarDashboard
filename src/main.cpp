@@ -222,6 +222,8 @@ static uint32_t visibleNeeds(bool& healthVisible){
 
 static uint32_t nextDtc=0, lastStatusAt=0;
 static void obdStep(){
+    static uint32_t lastLog=0;
+    if(millis()-lastLog>=10000){ lastLog=millis(); obd.logStatus(); }
     if(!obd.connected){
       tel.disconnected(); publish(obd.link);
       obd.begin();
@@ -479,6 +481,9 @@ void setup(){
 #endif
   pinMode(TFT_RST,OUTPUT);digitalWrite(TFT_RST,LOW);delay(20);digitalWrite(TFT_RST,HIGH);delay(150);
   initPanels();
+#if !DEMO_MODE
+  obd.initBLE();                 // before the display buffers, so Bluetooth always gets its memory
+#endif
   if(!spr.begin()){Serial.println("Sprite alloc failed!");while(true)delay(1000);}
   Serial.printf("Render: %d-row bands, %s buffer, SPI %d MHz. Free heap: %d bytes\n",
                 Canvas::BAND,spr.dual?"double (DMA overlap)":"single",TFT_SPI_HZ/1000000,ESP.getFreeHeap());
