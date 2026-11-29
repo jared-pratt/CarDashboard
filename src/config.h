@@ -1,4 +1,5 @@
 #pragma once
+#include <stdint.h>
 
 // ── Shared SPI bus ───────────────────────────────────────────────────
 #define TFT_SCK     18
@@ -11,33 +12,93 @@
 #define TFT2_CS     13
 #define TFT3_CS     25
 
-// ── Cycle buttons ────────────────────────────────────────────────────
+// ── Backlight ────────────────────────────────────────────────────────
+// If the displays' BLK/BL pins are wired (together) to a GPIO, put it here
+// for real hardware dimming. Leave -1 to dim in software (scales colours;
+// blacks stay at the panel's native black level).
+#define TFT_BL      -1
+
+// ── Buttons ──────────────────────────────────────────────────────────
+//  BTN1 tap: next left screen      hold: brightness
+//  BTN2 tap: next centre screen    hold: display style
+//  BTN3 tap: next right screen     hold 3s: reset / action for that screen
 #define BTN1_PIN    33
 #define BTN2_PIN    32
 #define BTN3_PIN    27
+#define HOLD_MS          1000   // BTN1/BTN2 hold
+#define ACTION_HOLD_MS   3000   // BTN3 hold (resets)
 
 // ── Set DEMO_MODE 1 to run without a car ────────────────────────────
+#ifndef DEMO_MODE
 #define DEMO_MODE   0
+#endif
 
 // ── Set PID_TEST 1 to probe which PIDs your car supports at boot ─────
 // Results printed to Serial. Set back to 0 after testing.
 #define PID_TEST    0
+// Print every ELM327 command/response to Serial (slows polling a little)
+#define OBD_DEBUG   0
 
-// ── 2006 Toyota Corolla CE — C60 MT gear ratios ──────────────────────
+// ── 2006 Toyota Corolla CE — C60 MT ──────────────────────────────────
 // Speed correction: OBD speed under-reads with larger tires.
 // Formula to adjust: new = old * (GPS_speed / displayed_speed)
-// Example: GPS=65, display=63 → new = 1.025 * (65/63) = 1.058
 #define SPEED_CORRECTION  1.016f
 
 // Wheel circumference for 215/45/R17 (meters) — used in RPM-based gear detection
-// 215*0.45*2 + 17*25.4 = 625.3mm diameter → π*0.6253 = 1.9639m
 #define WHEEL_CIRC_M  1.9639f
 
-// Starting odometer value — CarCoach adds miles on top of this
-#define STARTING_ODOMETER  329741.0f
-
 // Overall gear ratios (transmission × final drive 4.312) for C60 5-speed
-// 1st:3.545×4.312=15.27 2nd:1.904×4.312=8.21 3rd:1.310×4.312=5.65
-// 4th:1.028×4.312=4.43  5th:0.820×4.312=3.54
 static const float GEAR_RATIOS[] = { 15.26f, 8.25f, 5.65f, 4.43f, 3.54f };
 #define NUM_GEARS  5
+
+#define ENGINE_DISPLACEMENT_L  1.794f   // 1ZZ-FE
+#define REDLINE_RPM            6400
+// Rough crank horsepower per g/s of airflow (gasoline, ~0.5 lb/hp·hr BSFC)
+#define HP_PER_GS              1.30f
+
+// ── Odometer ─────────────────────────────────────────────────────────
+// To re-sync with the dash: set this to what the car's odometer reads and
+// re-flash. A changed value is detected at boot and replaces the stored total.
+#define STARTING_ODOMETER  342780.0
+// 1.0 = count like the car's own odometer (same speed sensor).
+// SPEED_CORRECTION = count true (GPS) miles instead.
+#define ODO_CORRECTION     1.0
+// Gaps between speed samples longer than this (BLE dropout) aren't counted
+#define ODO_MAX_GAP_MS     5000
+
+// ── Fuel ─────────────────────────────────────────────────────────────
+// The 2006 Corolla doesn't report fuel level over OBD, so range is estimated
+// from fuel burned since you last held BTN3 on the Range/Fuel screen at a fill-up.
+#define TANK_GAL           13.2f
+#define LOW_FUEL_GAL        1.8f   // warn below this (estimated)
+#define FUEL_PRICE          3.25f  // $/gal for trip cost; 0 hides cost
+
+// ── Driving coach ────────────────────────────────────────────────────
+#define SHIFT_LIGHT_RPM    6000   // all screens flash above this; 0 = off
+#define ECO_UPSHIFT_RPM    2800   // "shift up" hint on the RPM screen; 0 = off
+#define WARN_TEMP_C        105.0f
+#define HARD_ACCEL_G       0.28f
+#define HARD_BRAKE_G       0.35f
+
+// ── Display ──────────────────────────────────────────────────────────
+// SPI clock for the three GC9A01s. 27 MHz is conservative; most panels
+// run fine at 40 MHz, which gives a noticeably higher frame rate.
+#define TFT_SPI_HZ         27000000
+#define PANEL_BGR          0      // 1 if red and blue look swapped
+#define COLOR_TEST         0      // 1 = colour test bars on boot
+// After the engine turns off: show a trip summary, then dim to a parked screen
+#define TRIP_SUMMARY_MS    45000
+
+// ── Screens ──────────────────────────────────────────────────────────
+// Each display cycles through its own list (tap its button). Reorder,
+// remove or move screens between displays freely. Screens that need a
+// reading your car doesn't support are skipped automatically.
+enum ScreenId : uint8_t {
+  S_RPM, S_MPG, S_LOAD, S_TIMING, S_POWER, S_AIRFLOW, S_SENSORS,     // engine
+  S_SPEED, S_THROTTLE, S_SHIFT, S_ODO, S_TRIP, S_ACCEL, S_LAUNCH, S_ECO, // driving
+  S_COOLANT, S_AVGMPG, S_FUELTRIM, S_FUELUSED, S_RANGE, S_HEALTH,    // fuel & health
+  S_COUNT
+};
+static const ScreenId LEFT_SCREENS[]   = { S_RPM, S_MPG, S_LOAD, S_TIMING, S_POWER, S_AIRFLOW, S_SENSORS };
+static const ScreenId CENTER_SCREENS[] = { S_SPEED, S_THROTTLE, S_SHIFT, S_ODO, S_TRIP, S_ACCEL, S_LAUNCH, S_ECO };
+static const ScreenId RIGHT_SCREENS[]  = { S_COOLANT, S_AVGMPG, S_FUELTRIM, S_FUELUSED, S_RANGE, S_HEALTH };
