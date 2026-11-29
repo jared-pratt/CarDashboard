@@ -25,4 +25,6 @@ Status file for the enclosure work (so it can be resumed). Update the checklist 
 - [x] Write build_enclosure.py (build123d) with all dimensions as parameters
 - [x] Generate STEP + STL + preview renders; fit check OK (hardware vs parts, parts vs parts, screw length)
 - [x] Commit cad/ (exclude .venv, out/) and report to owner with print settings
-- [ ] Owner: measure ESP32 (ESP_L/ESP_W/ESP_USB_OUT), print, report fit
+- [x] Owner rejected the arc (v2): wants their straight design improved → improve_design.py (v3)
+- [x] v3 printability: body prints support-free on its back rim, plate flat, clamps flat
+- [ ] Owner: where does the ESP32 sit? (add a holder for it), print v3, report fit
