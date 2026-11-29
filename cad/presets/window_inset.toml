@@ -1,0 +1,4 @@
+# A shallow 1 mm round step round each screen.
+[displays]
+window_edge      = "inset"
+window_edge_size = 2.5      # step width

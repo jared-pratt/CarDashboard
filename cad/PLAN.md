@@ -27,4 +27,16 @@ Status file for the enclosure work (so it can be resumed). Update the checklist 
 - [x] Commit cad/ (exclude .venv, out/) and report to owner with print settings
 - [x] Owner rejected the arc (v2): wants their straight design improved → improve_design.py (v3)
 - [x] v3 printability: body prints support-free on its back rim, plate flat, clamps flat
-- [ ] Owner: where does the ESP32 sit? (add a holder for it), print v3, report fit
+- [x] Owner asked (Nov 2026): M3 brass inserts + countersunk plate screws (robot conventions), screen screws, editable model with lots of options (bottom curve, USB-C size/height, window edge), better printing
+- [x] v4: pod.py + pod_settings.toml + presets/ (build123d → STEP/STL; OpenSCAD install declined, owner edits settings and opens STEP in Onshape)
+- [x] v4 checks: fit, screen insertion, screws, printability, for the defaults and all 10 presets (all pass; buttons.location = "rear_wall" does not fit at depth 53)
+- [x] Owner: USB-C centred → ESP32 moved against the right wall (USB end toward the middle), socket flange on the outside (robot convention, was wrongly inside), button clearance reported per button (right one 1.5 mm, others 6.1)
+- [x] Owner's USB is a cable through the back (no socket) → `cable_through` preset (slot + strain-relief tie bridge); recommended buying a data-capable panel-mount extension (default). Bottom plate screws moved to ±22.1 (8 total) to clear the centred USB.
+- [x] Owner doesn't want an extension → default is a 16 × 9 cable pass-through slot (centred, 8 mm up) + strain-relief tie bridge at (-12, 42); panel socket kept as presets/panel_socket.toml
+- [x] Owner prints in CC3D PETG-CF: fit-test pieces (test1-4) generated each run; PETG-CF settings in README
+- [x] Mirror ESP32 holder on the left wall (both_sides), both positions fit-checked
+- [x] Flush back plate (plate.style = "flush"): one continuous wedge, plate = back 3 mm, rounded back edges, seam groove; plate prints inside face down
+- [x] New renderer (render.py: numpy z-buffer, outlines); previews: outside, exploded, inside, cutaway, plate, test pieces
+- [x] Owner: flush wasn't what they meant → inset plate (robot-head style): recess + frame + 0.3 gap, seat 3 mm down (supports only there when printed on its back), 5 screws (top row + bottom middle), test5 recess corner piece
+- [x] Even screw pattern: 4 top + 4 bottom, M3×8 into short M3×4 inserts (bottom bosses clear the ESP32); curve gauges (test6) for the column; STLs exported with finer curves
+- [ ] Owner: print test pieces + gauges, pick curve_radius (length/width/USB overhang) and the panel USB-C socket; pick window edge + bottom curve; print v4, report fit

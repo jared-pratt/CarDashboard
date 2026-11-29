@@ -1,0 +1,13 @@
+# Screens held by a printed clamp over the back (4× M2×4 each) instead of screws through their tabs.
+# The clamps push the ESP32 1 mm further back, so: the buttons sit a touch lower to stay between its
+# pin rows (~1.2 mm clear vs 1.5 in the default), the plate screws sit 0.5 mm closer to the plate's edge
+# (keeps the bottom bosses clear of its jumpers), and the USB-C cable gets 8.9 mm of straight run
+# behind the hole before the ESP32's plug (9.5 in the default).
+[displays]
+mount = "clamp"
+[buttons]
+along_slope = 0.62
+[plate]
+screw_edge = 4.0
+[usb]
+cable_room = 8.5

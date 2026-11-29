@@ -1,0 +1,150 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  CarCoach display pod — every option in one place.
+#
+#  Edit a value, then regenerate (takes about a minute):
+#      cd ~/Desktop/CarCoach/cad && ./.venv/bin/python pod.py
+#  Try a preset on top of these settings (see presets/):
+#      ./.venv/bin/python pod.py presets/curved_bottom.toml
+#
+#  Output: out/pod_*.step (import into Onshape), out/pod_*_print.stl (already
+#  turned for printing), previews/pod_*.png, and out/pod_report.txt — the fit,
+#  screw and print checks. Read the report after every change.
+#  All sizes in mm. x = right, y = toward the back, z = up; front face at y = 0,
+#  bottom at z = 0.
+# ─────────────────────────────────────────────────────────────────────────────
+
+[shape]
+width             = 142.4    # yours: 142.4
+height            = 57.0     # yours: 57
+depth             = 53.0     # at the bottom. Yours: 50 (+3 so the ESP32's jumpers fit under the back)
+top_depth         = 16.0     # flat top before the back slopes down. Yours: ~8
+rear_wall_height  = 16.0     # vertical strip at the bottom of the back (USB-C goes here). Yours: ~8
+                             # → the back slopes at 48° (yours ≈ 49°). Keep it under ~50° or the
+                             #   body needs support when printed lying on its back.
+edge_radius       = 5.0      # rounding of the outside edges. Yours: 8 (too much for 3 mm walls)
+edge_style        = "round"  # "round" | "chamfer"
+back_edges        = "sharp"  # plate.style = "on_top" only: edges round the back ("sharp" prints clean | "round")
+
+[walls]
+front      = 2.9             # yours: 2.9
+side       = 3.0
+top        = 3.0
+rear       = 3.0
+floor      = 2.5
+back_frame = 3.0             # thickness of the frame (rim) the back plate sits on
+
+[bottom]
+curve_radius = 0.0           # 0 = flat. To sit on a rounded steering column: e.g. 300 (gentle) … 150 (strong).
+                             # Measure: lay a ruler across the column, measure the gap h at the middle
+                             # over a span L → radius = L²/(8h) + h/2
+curve_axis   = "side_to_side" # "side_to_side" (column rounded left-right) | "front_to_back"
+velcro_recess       = true   # shallow pocket so the Velcro sits flush (flat bottom only)
+velcro_recess_depth = 1.0
+velcro_recess_size  = [110.0, 40.0]
+gauge_radii  = [0, 800, 500, 350, 250, 180]   # curve gauges printed with the test pieces (0 = flat)
+
+[displays]
+spacing          = 44.2      # centre to centre (yours: 44.2)
+center_height    = 30.0      # screen centre above the bottom
+tab              = "down"    # "down" (as now) | "up" (then set DISPLAY_ROTATION 2 in firmware; needs center_height ≤ 26)
+window_d         = 34.2      # visible opening at the glass (yours: 34.2; the lit area is 32.4)
+window_edge      = "chamfer" # "chamfer" | "fillet" | "none" | "bezel" | "inset"  — see previews/window_styles.png
+window_edge_size = 2.5       # chamfer/fillet size (max front − 0.4), bezel ring width, or inset step width
+bezel_height     = 1.2       # bezel only: how far the ring stands proud of the front
+pocket_fit       = 0.25      # clearance around the PCB in its pocket (0.2 snug … 0.35 loose)
+glass_thickness  = 1.5       # measure: PCB front to glass front (the tab sits this far back)
+jumper_depth     = 22.0      # how far the header + Dupont plugs stick out behind each screen
+mount            = "tab_screws"   # "tab_screws" (2× M2 through the tab holes + lip) | "clamp" (printed clamp, 4× M2) | "none"
+tab_screw        = "self_tapping" # "self_tapping" (M2×5 into a 1.6 pilot) | "insert" (M2×4 into an M2×3 heat-set insert)
+far_edge_lip     = true      # tab_screws only: small lip over the far edge so the PCB can't lift
+lip_overlap      = 0.7       # how far the lip reaches over the PCB
+
+[esp32]
+placement     = "shelf"      # "shelf" (flat right behind the screens, module side DOWN, pins up) | "none"
+length        = 52.0         # ← MEASURE yours: PCB length without the USB-C
+width         = 28.5         # ← MEASURE: PCB width
+usb_overhang  = 1.3          # ← MEASURE: how far the USB-C sticks out past the PCB end
+shelf_height  = 10.0         # board height above the floor (the screens' jumpers run underneath)
+jumper_height = 18.0         # how far the Dupont plugs + bend stick up above the board
+side          = "right"      # "right" / "left": pushed against that side wall (frees the middle of the back for the
+                             #  USB-C socket and its cable) | "center": at esp32.x
+x             = 0.0          # side = "center" only: board centre, left-right
+usb_end       = "left"       # which end its USB-C is on, seen from the front — point it AWAY from the wall it's against
+holder        = true         # corner ledges + snap hooks (press the board straight down until it clicks)
+both_sides    = true         # also a mirror-image holder on the other side wall, so the board can go either side
+hook_overlap  = 0.8          # how far the snap hooks reach over the board's ends (0.6 easier in/out … 1.0 firmer)
+
+[usb]
+type      = "slot"           # "slot"  (a hole your cable + its plug pass through; it plugs into the ESP32 inside)
+                             # "panel" (panel-mount USB-C socket with a 2-hole flange, like the robot) — presets/panel_socket
+                             # "direct" (the ESP32's own port through the side wall) | "none"
+location  = "rear_wall"      # panel/slot: "rear_wall" (vertical strip at the bottom of the back) | "plate"
+x         = 0.0              # rear wall: centre left-right (0 = centred)
+z         = 8.0              # rear wall: centre height. Lower = cable closer to the column (report shows the lowest)
+cable_room = 9.5             # straight room the cable needs inside the wall before it can bend (fit check)
+# panel socket (robot values — measure yours when it arrives)
+panel_slot         = [9.6, 4.0]    # window for the socket's metal shell
+panel_hole_spacing = 12.2          # flange screw holes, centre to centre
+panel_hole_d       = 2.2           # M2 clearance
+panel_flange       = [16.5, 7.0]   # flange outline (it sits flat on the OUTSIDE, like the robot's)
+panel_recess       = 1.0           # sink the flange this far into the wall (flush look, lets it go lower); 0 = on the surface
+panel_body_len     = 14.0          # ← MEASURE: how far the socket sticks out behind its flange
+# slot (cable straight through)
+slot               = [16.0, 9.0]   # hole size, width × height, round ends. Fits almost any straight USB-C plug
+                                   # (they're ~12–13 × 6–7). Make it bigger if yours is chunkier; max height ~11
+slot_corner_r      = 2.0           # corner rounding of the hole (4.5 = fully round ends)
+cable_d            = 4.5           # cable thickness, for the fit check
+# direct
+direct_hole        = [9.4, 3.6]    # hole for the ESP32's receptacle
+direct_recess      = [12.8, 7.6, 2.0]   # outside pocket for the plug's moulding (w, h, depth)
+
+[plate]
+style        = "inset"       # "inset": the plate drops into a recess in the back, framed by the body, flush, with a thin
+                             #   gap all round (like the robot head's back cover). Its seat needs a little support when printing.
+                             # "flush": one continuous shape, the plate is its back 3 mm (a seam line round the edges)
+                             # "on_top": the plate sits on the back
+border       = 1.5           # inset: flat frame of body round the plate (plus the edge rounding)
+gap          = 0.3           # inset: gap round the plate (0.2 snug … 0.4 easy)
+corner_r     = 4.0           # inset: corner rounding of the plate / recess
+plate_edge_r = 0.6           # inset: rounding of the plate's outside edge
+seat         = 10.0          # inset: how far the plate's top and bottom edges rest on the body (screws go here)
+seat_sides   = 2.5           # inset: same for its left and right edges
+side_frame_t = 1.5           # inset: thickness of the seat at the sides (thin so the ESP32's pins fit under it)
+screw_edge   = 4.5           # inset: screw centres this far in from the plate edge
+inset_screws_top_x    = [-22.1, 22.1]   # inset: screws besides the 4 corners, along the top (between the screens)
+inset_screws_bottom_x = [-22.1, 22.1]   # inset: same along the bottom (short M3×4 inserts keep these clear of the ESP32)
+back_edge_radius = 2.5       # inset/flush: rounding of the outside back edges
+seam         = 0.5           # flush only: small V-groove where body and plate meet
+thickness    = 3.0           # 3 mm so the M3 countersunk heads sit flush
+screws_top_x    = [-22.1, 22.1]   # flush/on_top: screws along the top edge besides the corners (between the screens)
+screws_bottom_x = [-22.1, 22.1]   # flush/on_top: screws along the bottom edge besides the corners
+screw_len    = 8.0           # M3 countersunk length
+insert_d     = 4.0           # heat-set insert hole
+insert_len   = 4.0           # M3 × 4 mm (short) heat-set inserts: shorter bosses, so the bottom row clears the ESP32
+boss_d       = 8.0
+clear_d      = 3.4           # screw clearance through the plate
+csk_d        = 6.4           # countersink diameter at the surface (DIN 7991 M3 head)
+csk_depth    = 1.9           # depth of the 90° countersink cone
+rim          = 10.0          # width of the frame the plate screws onto (top and bottom)
+rim_sides    = 4.5           # same, left and right sides (narrow so the ESP32's pins fit under the plate)
+edge_chamfer = 1.0           # on_top only: chamfer on the plate's outside edges (0 = sharp)
+
+[buttons]
+location    = "plate"        # "plate" (on the sloped back, behind each screen — easy to reach)
+                             # "rear_wall" (low on the back; at the default depth they hit the ESP32 + USB socket —
+                             #  the report shows it; needs more depth and the USB moved)
+count       = 3
+x           = [-44.2, 0.0, 44.2]   # left / centre / right screen (firmware BTN1 / BTN2 / BTN3)
+along_slope = 0.66           # plate: 0 = bottom of the opening, 1 = top. Keeps the button over the ESP32 between its two pin rows
+z           = 9.0            # rear_wall: height of the button centres
+hole_d      = 7.2            # 7 mm panel-mount momentary
+panel_t     = 2.0            # plate/wall thinned to this round each button so the nut gets enough thread
+nut_clear_d = 12.0
+body_d      = 9.6            # space each button takes behind the panel (nut + lugs + wires)
+body_length = 18.0
+wire_room   = 6.0            # extra room past the lugs for the soldered wires
+
+[extras]
+cable_tie_anchors = true     # little bridges on the floor to zip-tie the jumper bundles to
+cable_tie_points  = [[-22.0, 26.0], [22.0, 26.0], [-12.0, 42.0]]   # (x, y) of each. [-12, 42] is just inside the
+                             # USB hole: zip-tie the cable to it so a tug can't pull on the ESP32's port

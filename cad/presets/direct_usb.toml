@@ -1,0 +1,6 @@
+# No extension cable: the ESP32 slides to the right side wall and its own USB-C pokes through it.
+# (The cable then comes out of the right side, not the back.)
+[usb]
+type = "direct"
+[esp32]
+usb_end = "right"

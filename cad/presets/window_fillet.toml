@@ -1,0 +1,4 @@
+# Rounded edge round each screen window instead of the 45° chamfer.
+[displays]
+window_edge      = "fillet"
+window_edge_size = 2.5

@@ -1,0 +1,6 @@
+# Concave bottom to sit on a rounded steering-column shroud (left-right curve).
+# Measure yours: lay a ruler across the column, measure the gap h at the middle over span L:
+#   radius = L²/(8h) + h/2      (e.g. 140 mm span, 8 mm gap → ~310)
+[bottom]
+curve_radius = 300.0
+curve_axis   = "side_to_side"

@@ -1,0 +1,5 @@
+# A raised ring round each screen (stands 1.2 mm proud of the front).
+[displays]
+window_edge      = "bezel"
+window_edge_size = 1.6      # ring width
+bezel_height     = 1.2

@@ -1,0 +1,8 @@
+# Crisper look: smaller chamfered outside edges and a plain window edge.
+[shape]
+edge_radius = 3.0
+edge_style  = "chamfer"
+[plate]
+back_edge_radius = 0.8      # keeps the back edge chamfer within the first layers (it sits on the bed)
+[displays]
+window_edge = "none"

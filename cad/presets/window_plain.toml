@@ -1,0 +1,3 @@
+# Plain square-edged holes.
+[displays]
+window_edge = "none"

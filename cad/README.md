@@ -1,6 +1,156 @@
 # CarCoach enclosure
 
-## v3 — your design, improved (use this one)
+## v4 — editable pod (use this one)
+
+Your pod's shape and layout (straight row of screens, flat front, sloped screw-on back), rebuilt
+from a settings file so you can change anything and regenerate. **You edit
+`pod_settings.toml`, not the CAD**: every size and option is there with a comment.
+
+```
+cd ~/Desktop/CarCoach/cad
+./.venv/bin/python pod.py                              # → out/pod_*, previews/pod_*, out/pod_report.txt
+./.venv/bin/python pod.py presets/curved_bottom.toml   # a preset on top → out/pod-curved_bottom_*
+./.venv/bin/python pod.py --window-styles              # also redraw previews/window_styles.png
+```
+
+Each run checks itself and writes `out/<name>_report.txt`:
+- **Fit:** stand-ins for the screens (with jumpers), the ESP32 (jumpers, USB plug), the USB-C socket and the buttons, tested against every part.
+- **Insertion:** each screen can be pushed straight into its pocket.
+- **Screws:** clearance, countersink and thread engagement.
+- **Printing:** overhang area for each orientation.
+
+Read the report after a change; it names anything that collides and where.
+
+### Files
+| File | Use |
+|---|---|
+| `out/pod_body_print.stl`, `out/pod_plate_print.stl` | **print these**: already turned to the right orientation |
+| `out/pod_test1…6_*.stl` | small fit-test pieces and the bottom-curve gauges, see "Test pieces first" |
+| `out/pod_body.step`, `out/pod_plate.step`, `out/pod_assembly.step` | Onshape: *Insert → Import*, to look at, measure, or tweak with Move face / Fillet |
+| `previews/pod_outside.png`, `pod_exploded.png`, `pod_inside.png`, `pod_cutaway.png`, `pod_plate.png`, `pod_test_pieces.png` | renders: outside with the screens in, inside with the plate off and the hardware coloured, a cut through the right screen + button, the plate both sides. Drawn by `render.py`, a small z-buffer renderer (numpy only) with outlines |
+| `previews/window_styles.png` | the 5 window-edge options, close-up + cut-through profile |
+| `previews/pod_screen_mount.png` | one screen pocket with its 2 tab screws and lip |
+| `presets/*.toml` | ready-made variations (below), each one checked |
+
+### What changed vs. your pod
+- **Back plate screws:** M3 countersunk into **M3 × 5.7 brass heat-set inserts**, laid out the way the robot does it:
+  - Ø4.0 × 6.7 insert holes, then a 45° step to a Ø2.6 pilot so a longer screw can't bottom out.
+  - 90° countersinks Ø6.4 × 1.9 in a 3 mm plate, so the heads sit flush.
+  - 8 screws into the plate's seat, 4 along the top and 4 along the bottom. Ø8 bosses square to the back.
+- **Screens:**
+  - Each one sits in a pocket shaped to its PCB outline.
+  - 2 × M2 screws through the module's own tab holes, plus a 0.7 mm lip over the far edge.
+  - The tab sits on solid plastic, so the screws clamp the PCB, not the glass.
+  - To fit one: slide it 1 mm toward its tab, push it in, slide it back under the lip, screw it down.
+  - Other ways to hold them: printed clamps (`clamp_mount` preset) or heat-set inserts (`screen_inserts` preset).
+- **ESP32 holder:**
+  - The board lies flat right behind the screens, module side down, pins up, against the right wall with its USB-C facing the middle.
+  - That keeps the middle of the back free for the USB-C socket and its cable.
+  - The screens' jumpers run under it, and its own jumpers point up into the space under the back.
+  - It sits on 4 corner ledges, placed outside the pin rows and the module so nothing presses its EN/BOOT buttons.
+  - Fixed hooks out of the right wall hold one end, snap hooks the other.
+- **USB-C** (centred, low on the back, 8 mm above the column):
+  - Your cable goes straight through a 16 × 9 mm round-ended hole and plugs into the ESP32 inside. That's big enough to push almost any straight USB-C plug through (`usb.slot` to change it).
+  - A zip-tie bridge just inside the hole, so a tug on the cable can't pull on the ESP32's port.
+  - The `panel_socket` preset is there if you ever want a panel-mount extension instead.
+  - The fit check gives the cable 9.5 mm of straight room inside before it has to bend.
+  - `usb.x` / `usb.z` move it; the report tells you the lowest it can go (7.3 mm).
+  - Other options: the ESP32's own port through the side (`direct_usb` preset, no extension cable), a plain cable slot, or a hole in the plate.
+- **Buttons:**
+  - On the back plate, one behind each screen (matches BTN1/2/3 = left/centre/right).
+  - The plate is thinned to 2 mm around each one so the nut gets enough thread.
+  - The check models each as Ø9.6 × 18 mm plus 6 mm for the soldered wires, and the report gives each one's clearance.
+  - Left and centre have 6.1 mm. The right one sits between the ESP32's two pin rows with 1.5 mm to the generous jumper stand-ins (see `previews/pod_cutaway.png`).
+- **Shape:** same width and height, 53 mm deep (yours 50) so the ESP32's jumpers fit under the back. The back slopes 48° (yours ≈ 49°), and the outside edges are r5 (yours r8 left the corners < 1 mm thick).
+- **Bottom:** 1 mm Velcro recess, or a concave curve to match your column (`bottom.curve_radius`, with how to measure it in the comment).
+- **Cable-tie bridges** on the floor for the jumper bundles.
+
+### Presets (`./.venv/bin/python pod.py presets/<name>.toml`)
+| Preset | What |
+|---|---|
+| `curved_bottom` | concave bottom (R300 left-right) for a rounded column shroud |
+| `window_fillet` / `window_bezel` / `window_inset` / `window_plain` | the other window edges (default is the 45° chamfer) |
+| `low_usb` | USB-C hole at the lowest spot on the back (7.3 mm) |
+| `panel_socket` | panel-mount USB-C extension instead of the cable hole (flange outside in a 1 mm recess, 2 × M2 + nuts) |
+| `direct_usb` | no extension: the ESP32 moves to the right wall, its own port pokes through |
+| `clamp_mount` | screens held by printed clamps (4 × M2 each) instead of tab screws |
+| `screen_inserts` | tab screws go into M2 heat-set inserts instead of self-tapping |
+| `sharper_look` | r3 chamfered outside edges, plain windows |
+
+You can stack them: `pod.py presets/curved_bottom.toml presets/window_fillet.toml`.
+
+### Test pieces first (in your real filament)
+Every run also writes small test pieces, cut from the real model and already lying flat, plus a set of
+bottom-curve gauges. Print them in the **same PETG-CF** as the final parts: about 50 g, roughly 3 hours. Cheaper PLA isn't a good
+stand-in, because it shrinks and flows differently, and these fits are tenths of a millimetre.
+
+| Piece | Check | If it's off |
+|---|---|---|
+| `pod_test1_screen_pocket.stl` | a screen drops in, slides under the lip, both M2×5 bite, the window lines up with the lit area | tight → `displays.pocket_fit` 0.3–0.35; window off → `window_d` |
+| `pod_test2_esp32_holder.stl` | the board clicks in on the ledges, doesn't rattle, nothing presses EN/BOOT | too stiff/loose → `esp32.hook_overlap` (0.6–1.0); board size → `esp32.length/width` |
+| `pod_test3_usb_hole.stl` | your cable's plug pushes through | → `usb.slot` |
+| `pod_test4_insert_screw_button.stl` | heat-set an insert, screw the plate piece on with an M3×8 countersunk: head sits flush; a button + nut fits | insert loose → `plate.insert_d` 3.9; head proud → `csk_depth` |
+| `pod_test5_recess_corner.stl` | a corner of the recess (with its seat and an insert boss) + the matching plate corner: the plate drops in flush with an even gap | tight → `plate.gap` 0.4; proud/sunk → `plate.thickness` |
+| `pod_test6_curve_gauges.stl` | six thin strips with the pod's bottom profile: flat, R800, R500, R350, R250, R180 (labelled). Hold each across the steering column where the pod sits: the right one touches all the way along, without rocking on the middle and without a gap in the middle | set `bottom.curve_radius` to it (0 = flat), or use `presets/curved_bottom.toml`. Between two? Pick the flatter one, the Velcro takes up a little |
+
+Fix the settings, re-run, then print the real thing.
+
+### Printing (CC3D PETG-CF, Orca-Flashforge)
+| Part | File | Orientation | Supports |
+|---|---|---|---|
+| body | `pod_body_print.stl` | lying on its back (already turned) | **only under the plate's seat inside the recess** (3 mm tall). Orca: Support → enable, *On build plate only*, threshold 50°, top Z distance 0.2 mm, 2 interface layers. Nothing else in the body needs it; the supports peel out of the recess and their marks are hidden under the plate. **Brim 5 mm** (only the frame touches the bed). |
+| plate | `pod_plate_print.stl` | outside face down (already turned): matte textured outside | none |
+| clamps (`clamp_mount` only) | `pod_clamp*.stl` | flat | none |
+
+Start from Orca's generic PETG-CF profile, then set:
+- **Nozzle: hardened steel.** Carbon fibre is abrasive and wears brass or plain stainless nozzles quickly. 0.4 is fine; 0.6 clogs less.
+- **Dry the spool** first: 65 °C for 4–6 h. PETG-CF picks up moisture, which causes stringing and a rough finish.
+- **Nozzle** 245 °C (spool says 245 ± 15), first layer 250 °C. **Bed** 75 °C, textured PEI (on smooth PEI use glue stick as a release layer, or PETG can tear the surface).
+- **Cooling** 30 % (off for the first 3 layers, up to 60 % for bridges).
+- **Speeds:**
+  - outer wall 60 mm/s, inner walls 120, infill 150, first layer 30;
+  - max volumetric speed about 12 mm³/s on a 0.4 nozzle.
+- **Layers and fill:**
+  - 0.2 mm layers (0.16 if you want the sloped back smoother);
+  - **4 walls** (solid round every insert and screw);
+  - 5 top / 5 bottom layers, 25 % gyroid infill;
+  - seam aligned to the back.
+- Brim: 5 mm on the body (only its frame touches the bed), none on the plate.
+- **Heat-set inserts:** soldering iron at about 230 °C. Press each one straight down, slowly, and let it cool before you load it.
+
+Heat: PETG-CF softens at roughly 75–80 °C. In front of the cluster under the dash hood it's fine. Avoid
+leaving it in direct sun on top of the dash in summer. ASA would be the step up if it ever sags.
+
+### Back plate: inset (like the robot head)
+`plate.style = "inset"` (default): the back plate drops into a recess in the back and sits flush with it.
+- A frame of the body runs round it (`plate.border`), with a thin even gap (`plate.gap`, 0.3 mm), rounded corners and rounded outer back edges.
+- It rests on a seat 3 mm down: 10 mm wide at the top and bottom, a thin 2.5 mm ledge at the sides so the ESP32's pins still fit under it.
+- 8 × M3 × 8 countersunk screws, 4 along the top and 4 along the bottom in matching places (corners + 2 between the screens), into **short M3 × 4 heat-set inserts**. The short inserts keep the bottom bosses clear of the ESP32's jumpers.
+- The other looks are still there: `"flush"` (the plate is the back 3 mm of the shape, with a seam line round the edge) or `"on_top"` (the old plate on top).
+
+### ESP32: either side
+There's a holder on the right wall (default) and a mirror-image one on the left (`esp32.both_sides`).
+Use whichever lets your jumpers reach better. Either way, its USB-C end faces the middle. Both
+positions pass the fit check; the button over the board gets 1.5 mm to the jumper stand-ins.
+
+### Hardware
+8 × M3 × 8 countersunk + 8 × M3 × 4 (short) heat-set inserts (plate) · 6 × M2 × 5 self-tapping (screens)
+· your USB-C cable + 1 zip tie · 3 × 7 mm buttons · Velcro.
+
+### Assembly
+1. Pull the supports out of the recess, then heat-set the 8 M3 × 4 inserts into the seat (iron straight down).
+2. Screens: tab **down**. Slide each one 1 mm toward its tab, push it in, slide it up under the lip, then 2 × M2 × 5 through the tab holes. Plug their jumpers in.
+3. Push the USB-C cable's plug in through the hole and zip-tie the cable to the bridge just inside, leaving enough slack to reach the ESP32.
+4. ESP32 module side **down**, USB-C toward the middle: tuck its right end under the hooks on the right wall, then press the left end down until it clicks. Plug in the jumpers and the USB-C cable.
+5. Buttons through the plate (nut inside), wire them, then drop the plate into its recess and screw it down with 8 × M3 × 8.
+
+### Measure before printing
+The ESP32 size is a guess: set `esp32.length`, `width` and `usb_overhang`. Check your
+USB-C plug fits the 16 × 9 hole (`usb.slot`). Then re-run and read the report.
+
+---
+
+## v3 — your design, improved
 
 `improve_design.py` takes your Onshape exports (`Part Studio 1/2 - Part 1.step`) and adds
 features **without changing the outside** (still 142.4 × 50 × 57 mm, flat front, sloped back plate):

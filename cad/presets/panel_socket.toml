@@ -1,0 +1,4 @@
+# If you ever add a panel-mount USB-C extension (female socket with a 2-screw flange, data-capable):
+# flange sits on the outside in a 1 mm recess, 2× M2×6 + nuts. Measure yours → usb.panel_* in pod_settings.toml.
+[usb]
+type = "panel"
