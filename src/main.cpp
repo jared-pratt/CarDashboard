@@ -235,6 +235,7 @@ static void obdStep(){
 
     uint32_t now=millis();
     bool healthVis; uint32_t vis=visibleNeeds(healthVis);
+    if(tel.d.coolSuspect||tel.d.coolant_c>=WARN_TEMP_C-8) vis|=PBIT(P_COOLANT);   // near the limit / unconfirmed: check every second
     int ok=0;
     // every cycle (batched into one request when the car allows it)
     Pid batch[P_COUNT]; int nb=0;
@@ -380,7 +381,7 @@ static void displayStep(){
     // alerts
     if(snap.nDtc>seenDtc){ dtcAlertUntil=now+8000; } seenDtc=snap.nDtc;
     if(!fuelAlerted&&snap.engineOn&&snap.fuelLeft_gal<LOW_FUEL_GAL&&snap.obd_ok){ fuelAlerted=true; fuelAlertUntil=now+6000; }
-    bool overheat=snap.obd_ok&&snap.engineOn&&snap.has(P_COOLANT)&&snap.coolant_c>=WARN_TEMP_C&&(now/500)%4!=3;
+    bool overheat=snap.obd_ok&&snap.overheat&&(now/500)%4!=3;
     bool shiftFlash=SHIFT_LIGHT_RPM&&snap.engineOn&&snap.rpm>=SHIFT_LIGHT_RPM&&(now/90)%2;
     Toast t; portENTER_CRITICAL(&toastMux); t=toastState; portEXIT_CRITICAL(&toastMux);
     bool toastOn=(int32_t)(t.until-now)>0;

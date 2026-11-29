@@ -388,12 +388,12 @@ private:
 
   bool _readPID(uint8_t pid,float& out,uint32_t& rawOut){
     char buf[10];snprintf(buf,sizeof(buf),"01%02X%s\r",pid,suffix?"1":"");
-    String resp=_cmd(buf,250);
+    String resp=_cmd(buf,250,true);
     if(suffix&&resp.indexOf("?")>=0&&++suffixMiss>=2){ suffix=false; Serial.println("Count suffix rejected — disabled"); }
     if(!resp.length())return false;
     if(resp.indexOf("NO DATA")>=0||resp.indexOf("UNABLE")>=0||
        resp.indexOf("STOPPED")>=0||resp.indexOf("?")>=0)return false;
-    bool ok=false;float parsed=_parse(pid,resp,ok,rawOut);
+    bool ok=false;float parsed=_parseStrict(pid,resp,ok,rawOut);
     if(!ok){ OBD_LOG("Parse failed for PID %02X resp: %s\n",pid,resp.c_str()); return false; }
     out=parsed;return true;
   }
@@ -434,6 +434,32 @@ private:
     }
   }
 
+  // Data bytes each PID must carry
+  static int _fullLen(uint8_t pid){
+    switch(pid){ case 0x01: case 0x24: case 0x34: return 4;
+                 case 0x03: case 0x0C: case 0x10: case 0x15: case 0x1F: case 0x31: case 0x3C: case 0x42: case 0x43: case 0x44: return 2;
+                 default: return 1; }
+  }
+  // Accept a reply only from a line that starts with "41 <pid>" and has every data
+  // byte. (The old parser took "41xx" anywhere in the text, so a stray or late
+  // reply could be read as the wrong value.)
+  float _parseStrict(uint8_t pid,const String& resp,bool& ok,uint32_t& rawOut){
+    ok=false; char hdr[5]; snprintf(hdr,sizeof(hdr),"41%02X",pid);
+    int need=4+2*_fullLen(pid), start=0;
+    while(start<(int)resp.length()){
+      int e=resp.indexOf('\r',start); if(e<0) e=resp.length();
+      String ln=resp.substring(start,e); start=e+1;
+      ln.replace(" ",""); ln.replace("\n",""); ln.toUpperCase(); ln.trim();
+      if(ln.length()>=2&&ln[1]==':') ln=ln.substring(2);          // CAN frame prefix
+      if(!ln.startsWith(hdr)||(int)ln.length()<need) continue;
+      bool hex=true; for(int i=0;i<need;i++){ char c=ln[i]; if(!isxdigit((unsigned char)c)){ hex=false; break; } }
+      if(!hex) continue;
+      String one=ln.substring(0,need);
+      float v=_parse(pid,one,ok,rawOut);
+      if(ok) return v;
+    }
+    return 0;
+  }
   float _parse(uint8_t pid,String& resp,bool& ok,uint32_t& rawOut){
     ok=false;String clean=_cleanHex(resp);
     char header[8];snprintf(header,sizeof(header),"41%02X",pid);

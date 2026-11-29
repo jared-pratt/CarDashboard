@@ -226,6 +226,10 @@ static bool buildScreen(ScreenId id,const CarData& d,GaugeSpec& g,InfoSpec& s){
       g.title="COOLANT"; g.nice="Coolant"; g.hero=String((int)d.coolant_c); g.heroDegree=true; g.unit="celsius";
       if(d.coolant_c>=WARN_TEMP_C) g.heroTone=T_BAD; else if(d.coolant_c<60&&g.valid){ g.sub="Warming up"; g.subTone=T_ACCENT; }
       if(!g.sub.length()&&d.has(P_IAT)){ snprintf(b,sizeof(b),"Intake %dC",(int)d.iat_c); g.sub=b; }
+      if(!isnan(d.coolMax)){ static char h[40];
+        if(d.coolGlitches) snprintf(h,sizeof(h),"max %dC  -  %u glitches filtered",(int)d.coolMax,d.coolGlitches);
+        else snprintf(h,sizeof(h),"max %dC this drive",(int)d.coolMax);
+        g.hint=h; }
       return true;
     case S_AVGMPG:
       g.valid=d.avgFuel_gal>0.02f; g.val=constrain(d.avgMPG,0.0f,50.0f); g.mx=50; g.ticks=5; g.minorPer=5;
@@ -275,6 +279,7 @@ static bool buildScreen(ScreenId id,const CarData& d,GaugeSpec& g,InfoSpec& s){
       if(d.readyTotal) s.add("Readiness",String(d.readyDone)+"/"+String(d.readyTotal)+" ready",d.readyDone==d.readyTotal?T_GOOD:T_WARN);
       if(d.has(P_CLRDIST)) s.add("Since cleared",fmtThousands((long)(d.v[P_CLRDIST]*KPH2MPH))+" mi");
       if(d.has(P_BATT)&&s.n<5) s.add("Battery",fmtF(d.v[P_BATT],1," V"),d.v[P_BATT]<12.2f?T_BAD:T_NORM);
+      if(d.coolGlitches&&s.n<5) s.add("Temp glitches",String(d.coolGlitches),T_WARN);
       if(!s.n) s.add("Status","waiting for car",T_DIM);
       return false; }
     default:

@@ -15,6 +15,8 @@ static constexpr float GAL_PER_G_AIR=1.0f/(14.7f*745.0f*3.78541f);
 enum LaunchState : uint8_t { L_WAIT, L_READY, L_RUN, L_DONE, L_ABORT };
 
 struct CarData {
+  // coolant sanity (see CoolantGuard)
+  bool overheat=false; float coolMax=NAN; uint16_t coolGlitches=0; bool coolSuspect=false;
   // live readings (lerped for display)
   float rpm=0, speed_kph=0, coolant_c=0, load_pct=0, throttle=0, iat_c=0, batt_v=12.6f,
         maf_g_s=0, stft=0, ltft=0, timing=0;
@@ -157,12 +159,37 @@ private:
   float lastR=0; int cand=0, candN=0; uint32_t lastMatch=0;
 };
 
+// ── Coolant sanity ───────────────────────────────────────────────────
+// Engine coolant can't jump 10 °C between two readings a second apart, and
+// -40 °C / 215 °C are what a disconnected / shorted sensor (or a garbled
+// reply) decode to. A reading is accepted when it's close to the last good
+// one, or when the next reading confirms it. Overheat needs >= WARN_TEMP_C
+// for 3 s.
+struct CoolantGuard {
+  float good=NAN, pending=NAN; uint32_t lastAt=0, hotSince=0; uint16_t glitches=0;
+  // returns true if this sample was rejected
+  bool sample(float raw,uint32_t at){
+    if(at==lastAt||isnan(raw)) return false;
+    lastAt=at;
+    if(raw<=-39.5f||raw>=139.5f){ glitches++; Serial.printf("Coolant glitch: %.0f C rejected (sensor/reply)\n",raw); return true; }
+    if(isnan(good)||fabsf(raw-good)<=6.0f){
+      if(!isnan(pending)&&fabsf(raw-pending)>3.0f){ glitches++; Serial.printf("Coolant glitch: %.0f C spike rejected (now %.0f C)\n",pending,raw); }
+      good=raw; pending=NAN;
+    } else if(!isnan(pending)&&fabsf(raw-pending)<=3.0f){ good=raw; pending=NAN; }   // two in a row agree: real change
+    else { pending=raw; return true; }
+    if(good>=WARN_TEMP_C){ if(!hotSince) hotSince=at; } else hotSince=0;
+    return false;
+  }
+  bool overheat(uint32_t now) const { return hotSince&&(int32_t)(now-hotSince)>=3000&&lastAt&&now-lastAt<8000; }
+};
+
 // ── Telemetry owner ──────────────────────────────────────────────────
 class Telemetry {
 public:
   CarData d;          // working copy, published to the shared snapshot
   Odometer odo;
   GearDetector gears;
+  CoolantGuard cool;
 
   void load(){
     odo.load(); d.odo_mi=odo.total;
@@ -191,7 +218,9 @@ public:
     for(int i=0;i<P_COUNT;i++) d.v[i]=val[i];
     d.usable=usable; d.supKnown=supKnown;
     auto f=[&](Pid p,float def){ return isnan(val[p])?def:val[p]; };
-    d.rpm=f(P_RPM,0); d.coolant_c=f(P_COOLANT,0); d.load_pct=f(P_LOAD,0);
+    cool.sample(val[P_COOLANT],at[P_COOLANT]);
+    d.v[P_COOLANT]=cool.good; d.coolSuspect=!isnan(cool.pending); d.coolGlitches=cool.glitches;
+    d.rpm=f(P_RPM,0); d.coolant_c=isnan(cool.good)?0:cool.good; d.load_pct=f(P_LOAD,0);
     d.throttle=f(P_THROTTLE,0); d.iat_c=f(P_IAT,0); d.batt_v=f(P_BATT,12.6f);
     d.maf_g_s=f(P_MAF,0); d.stft=f(P_STFT,0); d.ltft=f(P_LTFT,0); d.timing=f(P_TIMING,0);
     float kph=f(P_SPEED,0);
@@ -199,6 +228,8 @@ public:
     d.obd_ok=true;
     d.stamp=at[P_SPEED];
     d.engineOn=d.rpm>400&&at[P_RPM]&&now-at[P_RPM]<3000;
+    d.overheat=d.engineOn&&cool.overheat(now);
+    if(d.engineOn&&!isnan(cool.good)&&(isnan(d.coolMax)||cool.good>d.coolMax)) d.coolMax=cool.good;
 
     // speed-driven stats
     uint32_t sms=at[P_SPEED];
@@ -345,7 +376,7 @@ private:
   void _handleRequests(uint32_t now){
     if(reqResetTrip){ reqResetTrip=false;
       tripMi=0; tripFuel=0; d.trip_ms=d.moving_ms=d.idle_ms=0; d.top_mph=0;
-      ecoSum=ecoT=0; coastMs=0; d.eco=100; d.hardAccel=d.hardBrake=0; d.coastPct=0; }
+      ecoSum=ecoT=0; coastMs=0; d.eco=100; d.hardAccel=d.hardBrake=0; d.coastPct=0; d.coolMax=NAN; }
     if(reqResetFuel){ reqResetFuel=false; fuelGal=0; lastSavedFuel=-1; }
     if(reqResetAvg){ reqResetAvg=false; avgDist=0; avgFuel=0; lastSavedAvgFuel=-1; }
     _sync();

@@ -21,6 +21,7 @@ struct FakeCar : FakeElmIface {
                      0x21,0x2E,0x30,0x31,0x33,0x3C,0x41,0x42,0x43,0x44,0x45};
   bool can=false, off=false, wedged=false, wedgeSurvivesReset=false, searched=false;
   std::map<int,int> reads; bool suffixOk=true; int suffixUsed=0, multiReqs=0;
+  std::map<int,std::string> inject;   // one-shot raw reply for a PID
   static std::string hx(int v){ char b[4]; snprintf(b,sizeof(b),"%02X",v&255); return b; }
   std::string bitmap(int base){
     uint32_t m=0;
@@ -79,6 +80,7 @@ struct FakeCar : FakeElmIface {
       if(off) return "NO DATA\r\r";
       std::string pre=searched?"":"SEARCHING...\r"; searched=true;
       int pid=pids[0];
+      if(inject.count(pid)){ std::string r=inject[pid]; inject.erase(pid); return r; }
       if(pid==0||pid==0x20||pid==0x40) return pre+bitmap(pid)+"\r\r";
       if(pids.size()>1&&can){            // CAN: one reply carrying every PID
         std::string r="41"; for(int p:pids) if(sup.count(p)) r+=pidResp(p).substr(2);
@@ -176,6 +178,42 @@ static void testGears(){
   CHECK(g==0,"neutral after 1.5 s with clutch in / coasting");
   printf("  learned 5th %.2f (truth %.2f, config %.2f)\n",gd.learned[4],truth[4],GearDetector::nominal(4));
   CHECK(fabs(gd.learned[4]-truth[4])<fabs(GearDetector::nominal(4)-truth[4])*0.5,"5th-gear ratio learned from cruising");
+}
+static void testCoolant(){
+  puts("[coolant] strict parsing, glitch rejection, sustained overheat");
+  car=FakeCar(); g_elm=&car; obd=OBDReader(); obd.begin(); car.coolant=88;
+  car.inject[0x05]="410C4105\r\r";      CHECK(!obd.read(P_COOLANT),"misaligned reply (RPM bytes containing 4105) rejected");
+  car.inject[0x05]="4105\r\r";          CHECK(!obd.read(P_COOLANT),"truncated reply rejected");
+  car.inject[0x05]="41 05 7B\r\r";      CHECK(obd.read(P_COOLANT)&&obd.val[P_COOLANT]==83,"spaced reply accepted");
+  car.inject[0x05]="SEARCHING...\r41057B\r\r"; CHECK(obd.read(P_COOLANT)&&obd.val[P_COOLANT]==83,"reply after SEARCHING accepted");
+  car.inject[0x05]="7F0112\r\r";        CHECK(!obd.read(P_COOLANT),"negative response rejected");
+  // guard, fed one reading per second with the engine running
+  Telemetry t; float val[P_COUNT]; uint32_t at[P_COUNT];
+  for(int i=0;i<P_COUNT;i++){ val[i]=NAN; at[i]=0; }
+  uint32_t now=100000;
+  auto feed=[&](float c){ now+=1000; val[P_RPM]=900; at[P_RPM]=now; val[P_SPEED]=0; at[P_SPEED]=now; val[P_COOLANT]=c; at[P_COOLANT]=now; t.update(val,at,0xFFFFFFFF,true,now); };
+  for(int i=0;i<5;i++) feed(90);
+  feed(215); CHECK(t.d.coolant_c==90&&!t.d.overheat&&t.d.coolGlitches==1,"215 C sensor glitch ignored (shows %.0f)",t.d.coolant_c);
+  feed(90); feed(131); CHECK(t.d.coolant_c==90&&!t.d.overheat,"single 131 C spike held back");
+  feed(91); CHECK(t.d.coolGlitches==2&&!t.d.overheat,"spike counted as a glitch once the next reading disagreed");
+  for(int i=0;i<10;i++) feed(91+i*1.5f);   // a real, gradual rise to ~104.5
+  CHECK(!t.d.overheat,"normal warm-up / hot traffic below the limit: no alert");
+  feed(106); feed(107); CHECK(!t.d.overheat,"needs 3 s above the limit");
+  feed(108); feed(108); feed(109); CHECK(t.d.overheat,"sustained %.0f C → overheat",t.d.coolant_c);
+  CHECK(t.d.coolMax>=108,"max coolant recorded (%.0f)",t.d.coolMax);
+  for(int i=0;i<4;i++) feed(109-i*2.0f); feed(98); feed(97); CHECK(!t.d.overheat,"clears when it cools down");
+  // restart after cooling off: a big but real change is confirmed by the second reading
+  feed(40); CHECK(t.d.coolant_c>90,"first cold reading after restart held");
+  feed(41); CHECK(t.d.coolant_c==41,"confirmed by the second reading");
+  // in the full loop, coolant stays fresh even when its screen isn't showing
+  car=FakeCar(); obd=OBDReader(); tel=Telemetry(); g_nvs.clear(); tel.load(); page[2]=1;   // right display on Avg MPG
+  uint32_t t0=millis(); while(millis()-t0<20000) obdStep();
+  CHECK(obd.fresh(P_COOLANT,6000),"coolant polled in the background (age %u ms)",millis()-obd.at[P_COOLANT]);
+  car.coolant=112; t0=millis(); while(millis()-t0<8000) obdStep();
+  CHECK(tel.d.overheat,"real overheat detected within 8 s while on another screen");
+  car.coolant=92; t0=millis(); while(millis()-t0<8000) obdStep();
+  CHECK(!tel.d.overheat,"and clears once it cools");
+  page[2]=0;
 }
 static void testDTC(){
   puts("[obd] trouble codes: K-line, CAN single/multi-frame, clear");
@@ -488,6 +526,7 @@ int main(int argc,char** argv){
   testParse();
   testFastPolling();
   testGears();
+  testCoolant();
   testDTC();
   testLink();
   testDrive();
