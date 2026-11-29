@@ -81,9 +81,12 @@ static const float GEAR_RATIOS[] = { 15.26f, 8.25f, 5.65f, 4.43f, 3.54f };
 #define HARD_BRAKE_G       0.35f
 
 // ── Display ──────────────────────────────────────────────────────────
-// SPI clock for the three GC9A01s. 27 MHz is conservative; most panels
-// run fine at 40 MHz, which gives a noticeably higher frame rate.
-#define TFT_SPI_HZ         27000000
+// SPI clock for the three GC9A01s. Sending one full screen takes ~23 ms at
+// 40 MHz, ~12 ms at 80 MHz. Try 80000000; if you see speckles, stripes or
+// wrong colours (long wires, shared bus), go back to 40000000.
+#define TFT_SPI_HZ         40000000
+// Rows drawn per pass (must divide 240). Smaller = less RAM, more passes.
+#define RENDER_BAND_ROWS   80
 #define PANEL_BGR          0      // 1 if red and blue look swapped
 #define COLOR_TEST         0      // 1 = colour test bars on boot
 // After the engine turns off: show a trip summary, then dim to a parked screen

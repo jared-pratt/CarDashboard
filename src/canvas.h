@@ -13,6 +13,16 @@
 //  uint32_t as RGB888 and int/uint16_t as RGB565 (e.g. TFT_WHITE).
 // ─────────────────────────────────────────────────────────────────────
 #include <LovyanGFX.hpp>
+#ifndef RENDER_BAND_ROWS
+#define RENDER_BAND_ROWS 80
+#endif
+#if defined(ESP_PLATFORM)
+  #include <esp_heap_caps.h>
+  #define CANVAS_ALLOC(n) heap_caps_malloc((n),MALLOC_CAP_DMA|MALLOC_CAP_8BIT)
+#else
+  #include <cstdlib>
+  #define CANVAS_ALLOC(n) malloc(n)
+#endif
 
 static inline uint32_t rgb(uint8_t r, uint8_t g, uint8_t b){
   return (uint32_t)r<<16 | (uint32_t)g<<8 | b;
@@ -61,17 +71,26 @@ static inline float noise1(float x,uint32_t seed){
 
 class Canvas {
 public:
-  static constexpr int W=240, H=240, BAND=120;
+  static constexpr int W=240, H=240, BAND=RENDER_BAND_ROWS, NB=H/BAND;
+  static_assert(H%BAND==0,"RENDER_BAND_ROWS must divide 240");
   LGFX_Sprite spr;
   int oy=0;          // y of the band currently being drawn
 
   explicit Canvas(lgfx::LovyanGFX* parent) : spr(parent) {}
 
+  // Two band buffers: while one is being sent to the panel by DMA, the next
+  // band is drawn into the other, so drawing and SPI transfer overlap.
+  uint16_t* buf[2]={nullptr,nullptr}; int cur=0; bool dual=false;
   bool begin(){
-    spr.setColorDepth(16);
     setDim(256);
-    return spr.createSprite(W, BAND) != nullptr;
+    buf[0]=(uint16_t*)CANVAS_ALLOC(W*BAND*2);
+    if(!buf[0]) return false;
+    buf[1]=(uint16_t*)CANVAS_ALLOC(W*BAND*2);
+    dual=buf[1]!=nullptr;
+    use(0);
+    return true;
   }
+  void use(int k){ cur=k; spr.setBuffer(buf[k],W,BAND,16); }
   bool firstBand() const { return oy==0; }
 
   // Software brightness: 256 = full. Applied to each band just before push.
@@ -83,7 +102,7 @@ public:
   }
   void applyDim(){
     if(dim>=256) return;
-    uint16_t* p=(uint16_t*)spr.getBuffer();
+    uint16_t* p=buf[cur];
     for(int i=0;i<W*BAND;i++){
       uint16_t v=p[i]; if(!v) continue;
       uint16_t s=(uint16_t)((v>>8)|(v<<8));
@@ -95,27 +114,39 @@ public:
   // Render one full display: calls draw() once per band. A band is only
   // sent over SPI when its pixels changed since the last push to that
   // display (fingerprint compare) — static screens cost almost nothing.
-  uint32_t lastHash[4][2]={{0}};
-  uint32_t pushes=0, skips=0;
+  // Pushes are DMA and asynchronous; the panel transaction stays open until
+  // the next display needs the bus (or flush()).
+  uint32_t lastHash[4][NB]={{0}};
+  uint32_t pushes=0, skips=0, drawUs=0, waitUs=0;
+  lgfx::LovyanGFX* open=nullptr;
   template<class F> void frame(lgfx::LovyanGFX* dst, int id, F&& draw){
     for(int b=0; b<H; b+=BAND){
       oy=b;
+      if(!dual&&open) open->waitDMA();          // single buffer: can't draw until it's sent
+      uint32_t t0=micros();
       spr.setFont(&fonts::Font0); spr.setTextSize(1);
       spr.setTextDatum(textdatum_t::top_left);
       draw();
       applyDim();
       uint32_t h=bandHash(); int bi=b/BAND;
+      uint32_t t1=micros(); drawUs+=t1-t0;
       if(id<0||id>3||h!=lastHash[id][bi]){
-        spr.pushSprite(dst, 0, b); pushes++;
+        if(open!=dst){ if(open) open->endWrite(); dst->startWrite(); open=dst; }
+        dst->pushImageDMA(0,b,W,BAND,(const lgfx::swap565_t*)buf[cur]);
+        pushes++;
         if(id>=0&&id<=3) lastHash[id][bi]=h;
+        if(dual) use(cur^1);                    // draw the next band into the other buffer
       } else skips++;
+      waitUs+=micros()-t1;
     }
     oy=0;
   }
+  // Finish any transfer in flight and release the bus
+  void flush(){ if(open){ uint32_t t=micros(); open->endWrite(); waitUs+=micros()-t; open=nullptr; } }
   template<class F> void frame(lgfx::LovyanGFX* dst, F&& draw){ frame(dst,-1,draw); }
   void invalidate(){ memset(lastHash,0,sizeof(lastHash)); }
   uint32_t bandHash() const {
-    const uint32_t* p=(const uint32_t*)spr.getBuffer(); uint32_t h=2166136261u;
+    const uint32_t* p=(const uint32_t*)buf[cur]; uint32_t h=2166136261u;
     for(int i=0;i<W*BAND/2;i+=2){ h=(h^p[i])*16777619u; h=(h^p[i+1])*16777619u; }
     return h|1;   // never 0, so a cleared table always pushes
   }
@@ -150,7 +181,7 @@ public:
   // ── Direct pixel access (sprite stores byte-swapped RGB565) ────────
   uint16_t* row(int y){
     int ly=y-oy; if(ly<0||ly>=BAND) return nullptr;
-    return (uint16_t*)spr.getBuffer() + ly*W;
+    return buf[cur] + ly*W;
   }
   static inline void unpack(uint16_t v,int& r,int& g,int& b){
     uint16_t s=(uint16_t)((v>>8)|(v<<8));

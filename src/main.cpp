@@ -357,7 +357,9 @@ static void displayStep(){
 
     // smooth the needles; everything else is used as-is
     if(!smoothInit&&snap.obd_ok){ smooth=snap; smoothInit=true; }
-    CarData sm=snap; const float k=0.35f;
+    // time-based easing (~100 ms time constant) so needles feel the same at any frame rate
+    static uint32_t lastFrame=0; float dt=lastFrame?(now-lastFrame)/1000.0f:0.033f; lastFrame=now;
+    CarData sm=snap; const float k=1.0f-expf(-constrain(dt,0.0f,0.5f)/0.10f);
     #define LERP(f) sm.f=smooth.f+(snap.f-smooth.f)*k
     LERP(rpm); LERP(speed_kph); LERP(load_pct); LERP(coolant_c); LERP(throttle); LERP(maf_g_s);
     LERP(batt_v); LERP(stft); LERP(ltft); LERP(timing); LERP(iat_c); LERP(accel_g); LERP(hp); LERP(tq);
@@ -411,11 +413,14 @@ static void displayStep(){
         holdRing(i,st);
       });
     }
+    spr.flush();
     frames++;
     if(now-statT>=10000){
-      Serial.printf("[perf] %.1f fps  pushed %u / skipped %u bands  heap %u (min %u)\n",
-        frames*1000.0f/(now-statT),spr.pushes,spr.skips,ESP.getFreeHeap(),ESP.getMinFreeHeap());
-      frames=0; statT=now; spr.pushes=spr.skips=0;
+      float f=frames?frames:1;
+      Serial.printf("[perf] %.1f fps | per frame: drawing %.1f ms, waiting on SPI %.1f ms | pushed %u / skipped %u bands | %s buffer | heap %u (min %u)\n",
+        frames*1000.0f/(now-statT),spr.drawUs/1000.0f/f,spr.waitUs/1000.0f/f,spr.pushes,spr.skips,
+        spr.dual?"double":"single",ESP.getFreeHeap(),ESP.getMinFreeHeap());
+      frames=0; statT=now; spr.pushes=spr.skips=0; spr.drawUs=spr.waitUs=0;
     }
     vTaskDelay(pdMS_TO_TICKS(mode==UI_PARKED?800:4));
 }
@@ -441,6 +446,7 @@ static void bootAnimation(){
     delay(20);
   }
   for(int d=0;d<3;d++) spr.frame(DISPS[d],[&]{ spr.fillScreen(TFT_BLACK); });
+  spr.flush();
 }
 
 #if COLOR_TEST
@@ -456,6 +462,7 @@ static void colorTest(){
     }
     for(int x=30;x<210;x++){ int v=(x-30)*255/179; spr.drawFastVLine(x,180,20,rgb(v,v,v)); }
   });
+  spr.flush();
   delay(5000);
 }
 #endif
@@ -473,7 +480,8 @@ void setup(){
   pinMode(TFT_RST,OUTPUT);digitalWrite(TFT_RST,LOW);delay(20);digitalWrite(TFT_RST,HIGH);delay(150);
   initPanels();
   if(!spr.begin()){Serial.println("Sprite alloc failed!");while(true)delay(1000);}
-  Serial.printf("Free heap: %d bytes\n",ESP.getFreeHeap());
+  Serial.printf("Render: %d-row bands, %s buffer, SPI %d MHz. Free heap: %d bytes\n",
+                Canvas::BAND,spr.dual?"double (DMA overlap)":"single",TFT_SPI_HZ/1000000,ESP.getFreeHeap());
   { Preferences p; p.begin("carcoach",true);
     uint8_t th=p.getUChar("theme",TH_GLASS), br=p.getUChar("bright",0);
     for(int i=0;i<3;i++){ char k[4]={'p','g',(char)('0'+i),0}; uint8_t v=p.getUChar(k,0); page[i]=v<DISPLAYS[i].n?v:0; }

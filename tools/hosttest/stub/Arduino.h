@@ -16,6 +16,7 @@ using std::min; using std::max;
 extern uint32_t g_fakeMillis;
 inline uint32_t millis(){ return g_fakeMillis; }
 inline void delay(uint32_t ms){ g_fakeMillis+=ms; }
+inline uint32_t micros(){ return g_fakeMillis*1000u; }
 extern int g_pin[64];
 inline int digitalRead(int p){ return g_pin[p&63]; }
 inline void pinMode(int,int){} inline void digitalWrite(int,int){}
