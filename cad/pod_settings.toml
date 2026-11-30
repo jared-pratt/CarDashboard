@@ -35,7 +35,7 @@ floor      = 2.5
 back_frame = 3.0             # thickness of the frame (rim) the back plate sits on
 
 [bottom]
-curve_radius = 0.0           # 0 = flat. To sit on a rounded steering column: e.g. 300 (gentle) … 150 (strong).
+curve_radius = 250.0         # matched with the r250 gauge on the steering column. 0 = flat. To sit on a rounded steering column: e.g. 300 (gentle) … 150 (strong).
                              # Measure: lay a ruler across the column, measure the gap h at the middle
                              # over a span L → radius = L²/(8h) + h/2
 curve_axis   = "side_to_side" # "side_to_side" (column rounded left-right) | "front_to_back"
@@ -55,7 +55,9 @@ bezel_height     = 1.2       # bezel only: how far the ring stands proud of the 
 pocket_fit       = 0.25      # clearance around the PCB in its pocket (0.2 snug … 0.35 loose)
 glass_thickness  = 1.5       # measure: PCB front to glass front (the tab sits this far back)
 jumper_depth     = 22.0      # how far the header + Dupont plugs stick out behind each screen
-mount            = "tab_screws"   # "tab_screws" (2× M2 through the tab holes + lip) | "clamp" (printed clamp, 4× M2) | "none"
+mount            = "tab_screws"   # "tab_screws" (2× M2 through the tab holes + lip) | "snap" (no screws: hooks grip the tab
+                                  #  sides + top edge, push in until it clicks — presets/snap_screens) | "clamp" (printed clamp, 4× M2) | "none"
+snap_overlap     = 0.7       # snap only: how far the hooks reach over the screen PCB
 tab_screw        = "self_tapping" # "self_tapping" (M2×5 into a 1.6 pilot) | "insert" (M2×4 into an M2×3 heat-set insert)
 far_edge_lip     = true      # tab_screws only: small lip over the far edge so the PCB can't lift
 tool_holes       = false     # without plate.wrap_rear: a screwdriver hole in the lower back wall behind each tab screw
@@ -64,18 +66,24 @@ lip_overlap      = 0.7       # how far the lip reaches over the PCB
 
 [esp32]
 placement     = "shelf"      # "shelf" (flat right behind the screens, module side DOWN, pins up) | "none"
-length        = 52.0         # ← MEASURE yours: PCB length without the USB-C
-width         = 28.5         # ← MEASURE: PCB width
-usb_overhang  = 1.3          # ← MEASURE: how far the USB-C sticks out past the PCB end
-shelf_height  = 10.0         # board height above the floor (the screens' jumpers run underneath)
+length        = 50.0         # PCB length without the USB-C (50 × 28 measured with calipers for the robot's ESP32)
+width         = 28.0         # PCB width
+usb_overhang  = 1.3          # how far the USB-C sticks out past the PCB end (estimate; doesn't affect the holder)
+shelf_height  = 9.5          # board height above the floor. The outer screens' header plugs run underneath, and the
+                             #  USB-C plug passes over the middle screen's: 9.5 is the lowest that clears with a straight plug
+                             #  (~8 with a right-angle USB-C plug whose cable turns up)
 jumper_height = 18.0         # how far the Dupont plugs + bend stick up above the board
 side          = "right"      # "right" / "left": pushed against that side wall (frees the middle of the back for the
                              #  USB-C socket and its cable) | "center": at esp32.x
 x             = 0.0          # side = "center" only: board centre, left-right
 usb_end       = "left"       # which end its USB-C is on, seen from the front — point it AWAY from the wall it's against
-holder        = true         # corner ledges + snap hooks (press the board straight down until it clicks)
+holder        = true         # corner seats + side guides + 2 snap hooks at each end (press the board straight down until it clicks)
+module_support = false       # pillar under the module's metal shield. Off: at the default spot it blocks the outer screens'
+                             #  jumpers and the screwdriver path to their tab screws (the fit check shows it). Press near the ends instead.
 both_sides    = true         # also a mirror-image holder on the other side wall, so the board can go either side
-hook_overlap  = 0.8          # how far the snap hooks reach over the board's ends (0.6 easier in/out … 1.0 firmer)
+hook_overlap  = 1.0          # how far the snap hooks reach over the board's ends (0.8 easier in/out … 1.2 firmer)
+end_ledge     = 1.0          # how far the 4 corner ledges reach in under the board's ends (the first header pins'
+                             #  solder sits ~1.3 mm in on a 50 mm board — more than that and the board sits on it)
 
 [usb]
 type      = "slot"           # "slot"  (a hole your cable + its plug pass through; it plugs into the ESP32 inside)

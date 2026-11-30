@@ -34,6 +34,12 @@ with open(os.path.join(HERE, "pod_settings.toml"), "rb") as f: CFG = tomllib.loa
 for p in ARGS:
     with open(p if os.path.isabs(p) else os.path.join(HERE, p), "rb") as f: merge(CFG, tomllib.load(f))
 NAME = "pod" + ("-" + "+".join(os.path.splitext(os.path.basename(p))[0] for p in ARGS) if ARGS else "")
+# output folders: out/ for your settings, out/presets/<name>/ for a preset run (same layout), previews alike
+PRESET = "+".join(os.path.splitext(os.path.basename(p))[0] for p in ARGS)
+BASE = os.path.join(OUT, "presets", PRESET) if ARGS else OUT
+PREV_D = os.path.join(PREV, "presets", PRESET) if ARGS else PREV
+D_PRINT, D_TEST, D_CAD = (os.path.join(BASE, d) for d in ("print", "test_pieces", "onshape"))
+FILE_NAME = {"plate": "back_cover"}                       # file names people see
 SH, WL, BT, DS, ES, US, PL, BU, EX = (CFG[k] for k in ("shape", "walls", "bottom", "displays", "esp32", "usb", "plate", "buttons", "extras"))
 REPORT = []
 def note(msg=""): REPORT.append(msg); print(msg)
@@ -52,8 +58,13 @@ MOD_L, MOD_W, MOD_T = 25.5, 18.0, 3.2           # WROOM-32 module with shield
 USB_RX = (7.35, 8.94, 3.26)                      # USB-C receptacle (along the board, across, thick)
 PLUG = (20.0, 12.5, 7.0)                         # USB-C plug overmold (length, width, thickness)
 ROW_PITCH = 2.54
-CLIP_GAP, CLIP_T, CLIP_W, CLIP_IN = 0.25, 1.6, 4.0, 2.4   # snap finger: gap to board, thickness, width, inset from the long edge
+CLIP_GAP, CLIP_T, CLIP_W, CLIP_IN = 0.15, 1.4, 4.0, 3.0   # snap finger: gap to board, thickness, width, inset from the long edge
+                                                          #  (3.0 keeps the hook clear of the black header strips)
 HOOK_OVER, HOOK_T = CFG["esp32"]["hook_overlap"], 1.0   # how far the hooks reach over the board, hook thickness
+END_LEDGE = CFG["esp32"].get("end_ledge", 1.0)          # how far the corner ledges reach in under the board ends
+STUB, PAD_R = 1.6, 0.9                                   # header pin stubs + solder under the board (module side), pad radius
+GUIDE_GAP, GUIDE_T, GUIDE_L, GUIDE_UP = 0.25, 1.6, 5.0, 0.8   # corner side guides: gap to the board, thickness, length, height above the PCB
+WALL_GAP = CLIP_GAP + CLIP_T + HOOK_OVER + 0.4           # board end to the side wall: room for that end's hooks to flex
 
 W, H, D = SH["width"], SH["height"], SH["depth"]
 TD, RWH = SH["top_depth"], SH["rear_wall_height"]
@@ -61,6 +72,9 @@ TF, TS, TT, TR, TB, RIM_T = WL["front"], WL["side"], WL["top"], WL["rear"], WL["
 FIT = DS["pocket_fit"]
 POCKET_D = GLASS_T + PCB_T + 0.1
 USE_LIP = DS["far_edge_lip"] and DS["mount"] == "tab_screws"
+SNAP = DS["mount"] == "snap"
+SNAP_OVER = DS.get("snap_overlap", 0.7)       # snap: how far the hooks reach over the PCB
+SNAP_TAB_T, SNAP_TOP_T = 1.0, 1.5             # snap: tab-side post thickness (bends sideways), top arm thickness (bends up)
 FLUSH = PL["style"] == "flush"                  # the plate is the back 3 mm of one continuous wedge
 INSET = PL["style"] == "inset"                  # the plate drops into a recess, framed by the body (like the robot head)
 WEDGE = FLUSH or INSET                          # outer shape includes the plate's thickness
@@ -295,6 +309,35 @@ def windows(style=None, t=None):
         add_ = ring
     return cut, add_
 
+def prism_xy(pts, z0, z1):
+    """Prism with an (x, y) polygon cross-section, from z0 to z1."""
+    with BuildSketch(Plane.XY) as s: Polygon(*pts, align=None)
+    return Pos(0, 0, min(z0, z1)) * extrude(s.sketch, abs(z1 - z0))
+
+def screen_snaps():
+    """mount = "snap": per screen, 2 posts out of the floor whose hooks grip the sides of the tab, and a springy arm out of
+    the top wall whose hook grips the top edge. Push the screen straight in until it clicks (made to go in once).
+    Returns (added, relief): relief is cut from the holder plate first so the hooks don't fuse to it when printed."""
+    YB, YP = TF + GLASS_T + PCB_T, TF + POCKET_D           # PCB back face, holder plate back face
+    add, cut = [], []
+    for (cx, cz) in CENTERS:
+        zh = cz - (TAB_END - 5.83)                          # tab-hole height: hooks sit just below it
+        z0h, z1h = zh - 1.3, zh + 0.3
+        for sx in (-1, 1):
+            ex = cx + sx * TAB_W / 2                        # tab side edge
+            pin, pout = ex + sx * (FIT + 0.2), ex + sx * (FIT + 0.2 + SNAP_TAB_T)
+            add.append(box(pin, pout, YP + 0.35, YP + 3.35, TB - 0.01, z1h))
+            tip = ex - sx * SNAP_OVER
+            add.append(prism_xy([(tip, YB + 0.1), (pout, YB + 0.1), (pout, YB + 1.9), (pin, YB + 1.9), (tip, YB + 0.5)], z0h, z1h))
+            cut.append(box(ex + sx * FIT, pout + sx * 0.6, YP - 0.7, YP + 0.01, z0h - 0.4, z1h + 0.4))
+        zp = cz + PCB_R                                     # top edge of the PCB
+        zb = zp + FIT + 0.4                                 # underside of the top arm
+        arm = [(YB + 0.1, zp - SNAP_OVER), (YB + 0.5, zp - SNAP_OVER), (YB + 2.0, zb), (YP + 16, zb),
+               (YP + 16, zb + SNAP_TOP_T), (YB + 0.1, zb + SNAP_TOP_T)]
+        add.append(Pos(cx - 2.5, 0, 0) * prism_yz(arm, 0, 5.0))   # runs back into the sloped wall, which holds it
+        cut.append(box(cx - 3.1, cx + 3.1, YP - 0.7, YP + 0.01, zp + FIT - 0.01, zb + SNAP_TOP_T + 0.6))
+    return fuse(add), fuse(cut)
+
 # ── ESP32 ───────────────────────────────────────────────────────────────────────────────
 def esp_layout(side=None, usb_end=None):
     if ES["placement"] == "none": return None
@@ -307,7 +350,7 @@ def esp_layout(side=None, usb_end=None):
     wall_end = 0
     if side in ("right", "left"):                            # push the board against that side wall
         wall_end = 1 if side == "right" else -1
-        gap = 0.3 + (ov if US["type"] == "direct" else 0.0)  # direct: its port pokes into the wall
+        gap = (0.3 + ov) if US["type"] == "direct" else WALL_GAP   # direct: its port pokes into the wall (no hooks at that end)
         xc = wall_end * (W / 2 - TS - gap - L / 2)
     else:
         xc = ES["x"]
@@ -323,26 +366,35 @@ def esp_alt():
     flip = {"left": "right", "right": "left"}
     return esp_layout(flip[ES["side"]], flip[ES["usb_end"]])
 
+def prism_yz(pts, x0, x1):
+    """Prism with a (y, z) polygon cross-section, from x0 to x1."""
+    x0, x1 = sorted((x0, x1))
+    with BuildSketch(Plane.YZ) as s: Polygon(*pts, align=None)
+    return Pos(x0, 0, 0) * extrude(s.sketch, x1 - x0)
+
 def esp_holder(e):
-    """Ledges under the 4 corners (outside the pin rows and the module) + snap fingers that hook over the short ends."""
+    """A seat the board drops straight into: 4 corner cradles (a ledge under each corner + a side guide), a pillar
+    under the module, and 2 snap hooks at each end. Nothing to tuck under — press it down until it clicks."""
     if not ES["holder"] or e is None: return None
     z0, parts = e["z0"], []
-    ztop = z0 + PCB_T + 0.2 + HOOK_T
+    ztop, zb = z0 + PCB_T + 0.2 + HOOK_T, z0 + PCB_T + 0.2
+    zg = z0 + PCB_T + GUIDE_UP                                        # top of the side guides
     for (ex, sx) in ((e["x0"], -1), (e["x1"], 1)):            # sx: outward along x at this end
         for (ey, sy) in ((e["y0"], -1), (e["y1"], 1)):        # sy: outward along y at this edge
-            parts.append(box(ex - sx * 2.0, ex + sx * 0.6, ey - sy * 1.6, ey + sy * 0.6, TB, z0))
+            # ledge: only the very corner — the first header pins' solder stubs poke down ~1.3 mm in from each end
+            parts.append(box(ex - sx * END_LEDGE, ex + sx * 0.6, ey - sy * 2.2, ey + sy * 0.25, TB, z0))
+            # side guide along the long edge, with a lead-in so the board finds its place
+            yi, yo = ey + sy * GUIDE_GAP, ey + sy * (GUIDE_GAP + GUIDE_T)
+            parts.append(prism_yz([(yi, TB), (yo, TB), (yo, zg), (yi + sy * 0.6, zg), (yi, zg - 0.6)],
+                                  ex - sx * GUIDE_L, ex + sx * 0.6))
             if sx == e["sgn"] and US["type"] == "direct": continue   # the side wall + port hold this end
-            zb = z0 + PCB_T + 0.2
-            if sx == e["wall_end"]:                                   # fixed hook out of the side wall: tuck this end under it first
-                wx = sx * (W / 2 - TS + 0.5)
-                fy0, fy1 = ey - sy * (CLIP_IN + CLIP_W), ey - sy * CLIP_IN
-                tip = ex - sx * HOOK_OVER
-                parts.append(prism_xz([(wx, zb), (tip, zb), (tip, zb + 0.6), (wx, zb + 0.6 + abs(wx - tip))], fy0, fy1))
-                continue
             fx0, fx1 = ex + sx * CLIP_GAP, ex + sx * (CLIP_GAP + CLIP_T)
             fy0, fy1 = ey - sy * (CLIP_IN + CLIP_W), ey - sy * CLIP_IN
             parts.append(box(fx0, fx1, fy0, fy1, TB, ztop))
             parts.append(prism_xz([(fx0, zb), (ex - sx * HOOK_OVER, zb), (fx0, ztop)], fy0, fy1))
+    if ES.get("module_support", False):                         # pillar under the module's metal shield (stops it sagging when pressed)
+        far, sg = (e["x0"], 1) if e["sgn"] > 0 else (e["x1"], -1)
+        parts.append(box(far + sg * 8.5, far + sg * 13.0, e["yc"] - 6, e["yc"] + 6, TB, z0 - MOD_T - 0.15))
     return fuse(parts)
 
 # ── build everything ────────────────────────────────────────────────────────────────────
@@ -477,6 +529,12 @@ def build():
     for lay in (e, e_alt):
         eh = esp_holder(lay)
         if eh is not None: body += eh & lower; holders.append(eh)
+    snaps = None
+    if SNAP:
+        sn_add, sn_cut = screen_snaps()
+        body -= sn_cut
+        snaps = sn_add & lower                     # the top arms end inside the sloped wall, never in the cover's recess
+        body += snaps
 
     spot = usb_spot(e)
     if spot and spot[0] == "rear" and not WRAP:
@@ -605,7 +663,7 @@ def build():
     clamp = make_clamp() if DS["mount"] == "clamp" else None
     return dict(body=body, plate=plate, outer=o, bounds=bnd, opening=(ou0, ou1, ov0, ov1), screws=pts + rear_pts, rear_screws=rear_pts,
                 buttons=btn_pts, rear_buttons=rear_btns, esp=e, esp_alt=e_alt, holders=fuse(holders), clamp=clamp, usb=spot, engage=engage,
-                pilot_depth=pilot_depth, boss_len=boss_len, plate_rect=plate_rect, tool_paths=tool_paths)
+                pilot_depth=pilot_depth, boss_len=boss_len, plate_rect=plate_rect, tool_paths=tool_paths, snaps=snaps)
 
 # ── stand-in hardware for the fit check ───────────────────────────────────────────────────
 def dummies(m):
@@ -630,6 +688,8 @@ def esp_dummies(e, tag=""):
         n_pins = 19; row_len = n_pins * ROW_PITCH
         for yy in (e["y0"] + (ES["width"] - 25.4) / 2, e["y1"] - (ES["width"] - 25.4) / 2):              # rows 1" apart
             parts.append(box(xc - row_len / 2, xc + row_len / 2, yy - 1.3, yy + 1.3, z0 + PCB_T, z0 + PCB_T + ES["jumper_height"]))
+            sp = (n_pins - 1) / 2 * ROW_PITCH + PAD_R                                                    # pin stubs + solder underneath
+            parts.append(box(xc - sp, xc + sp, yy - PAD_R, yy + PAD_R, z0 - STUB, z0))
         u = e["usb"]
         parts.append(Pos(u) * Box(*USB_RX))
         d["esp32" + tag] = fuse(parts)
@@ -710,7 +770,7 @@ def fit_check(m, parts):
     # each screen must go in straight from behind (before the ESP32 goes in)
     for i, (cx, cz) in enumerate(CENTERS):
         path = disp_loc(cx, cz) * (Pos(0, -SLACK, -GLASS_T - 12) * extrude(pcb_outline(), 12))      # last 12 mm straight in
-        v, r = vol(path, parts["body"])
+        v, r = vol(path, parts["body"] - m["snaps"] if m.get("snaps") is not None else parts["body"])   # snap hooks bend aside
         if v > 0.5: note(f"  BLOCKED: screen{i} can't be pushed into its pocket — {v:.1f} mm³ in the way at {where(r)}"); bad += 1
     return bad, hw
 
@@ -765,7 +825,13 @@ def report_design(m):
         L = e["z0"] + PCB_T + 0.2 - TB                       # finger length, floor to hook
         strain = 3 * CLIP_T * HOOK_OVER / (2 * L * L)
         if ES["holder"]:
-            note(f"    held by 4 corner ledges + snap hooks over the short ends (finger bends {strain * 100:.1f}% — PETG/ASA fine below ~3%)")
+            clear = ES["length"] / 2 - ((19 - 1) / 2 * ROW_PITCH + PAD_R) - END_LEDGE
+            note(f"    drops straight into 4 corner cradles (ledge {END_LEDGE:g} mm under each end, {clear:.2f} mm short of the first pins'"
+                 f" solder; side guides {GUIDE_GAP:g} mm off each long edge)" + (" + a pillar under the module" if ES.get("module_support", False) else ""))
+            note(f"    2 snap hooks at each end reach {HOOK_OVER:g} mm over the board (fingers bend {strain * 100:.1f}% — PETG/ASA fine below ~3%);"
+                 f" room end to end {ES['length'] + 2 * CLIP_GAP:.2f} for a {ES['length']:g} mm board, still held if it's up to"
+                 f" {HOOK_OVER - 2 * CLIP_GAP - 0.3:.1f} mm shorter")
+            if clear < 0.1: note("    WARNING: the corner ledges reach the header pins' solder — lower esp32.end_ledge")
     spot = m["usb"]
     if spot:
         kind = spot[0]
@@ -853,6 +919,15 @@ def screw_report(m):
         if skin < 0.8: note("    WARNING: thin skin in front of the screw — a screw tip could mark the front")
     if DS["mount"] == "clamp":
         note("  screens: printed clamp + 4× M2×4 each into Ø1.6 pilots")
+    if SNAP:
+        lt = CENTERS[0][1] - (TAB_END - 5.83) - 0.5 - TB
+        st = 3 * SNAP_TAB_T * SNAP_OVER / (2 * lt * lt)
+        la = 16 - 2.0
+        sa = 3 * SNAP_TOP_T * SNAP_OVER / (2 * la * la)
+        note(f"  screens: snap in, no screws — 2 hooks grip the sides of each tab, a springy arm from the top wall grips the top edge"
+             f" ({SNAP_OVER:g} mm over the PCB). Push each screen straight in until it clicks; made to go in once")
+        note(f"    tab posts bend {st * 100:.1f}%, top arms {sa * 100:.1f}% while the screen goes in (PETG/ASA fine below ~3% for a one-time snap)")
+        if DS["tab"] != "down": note("    WARNING: snap assumes tab = \"down\"")
 
 def hardware_list(m):
     n_plate = len(m["screws"])
@@ -861,6 +936,8 @@ def hardware_list(m):
         note("  6× M2×4 screw + 6× M2×3 heat-set insert" if DS["tab_screw"] == "insert" else "  6× M2×5 self-tapping screw (pan head; M1.6 if M2 is tight in the PCB holes)")
     elif DS["mount"] == "clamp":
         note("  12× M2×4 screw (clamps)")
+    elif SNAP:
+        note("  no screws for the screens (snap-in)")
     if US["type"] == "slot" and m["usb"]:
         note("  your USB-C cable" + (" (it sits in a notch in the cover)" if WRAP else " (its plug goes through the slot)") + " + 1 zip tie to the strain-relief bridge inside")
     if US["type"] == "panel" and m["usb"] and m["usb"][0] in ("rear", "plate"):
@@ -874,7 +951,7 @@ def fit_tests(m):
     body = m["body"]
     out = {}
     # 1. one screen pocket (centre screen): front wall + holder + lip + tab-screw pilots — print front face down
-    s1 = body & box(-26, 26, -1, TF + POCKET_D + 1.4, TB + 0.3, H - TT - 0.3)
+    s1 = (body & box(-26, 26, -1, TF + POCKET_D + 17, -0.1, H + 0.1)) if SNAP else body & box(-26, 26, -1, TF + POCKET_D + 1.4, TB + 0.3, H - TT - 0.3)
     if m["holders"] is not None: s1 = s1 - m["holders"]           # leave the ESP32 ledges out of this one
     out["test1_screen_pocket"] = Rot(90, 0, 0) * s1
     # 2. ESP32 holder: floor, ledges, snap hooks and the wall hooks — print as is (floor down)
@@ -882,8 +959,9 @@ def fit_tests(m):
     if e is not None:
         wx = e["wall_end"] * (W / 2 + 1) if e["wall_end"] else (e["x1"] + 4 if e["sgn"] < 0 else e["x0"] - 4)
         x0 = min(e["x0"] - 4, wx); x1 = max(e["x1"] + 4, wx)
-        cut2 = box(x0, x1, e["y0"] - 3, e["y1"] + 3, -0.1, e["z0"] + PCB_T + 3)
-        s2 = (body + box(x0, x1, e["y0"] - 3, e["y1"] + 3, 0, TB)) & cut2 & m["outer"]   # Velcro recess filled: flat bottom
+        ya = max(e["y0"] - 3, TF + POCKET_D + 0.01)                # start behind the screen mount (keeps it out of this piece)
+        cut2 = box(x0, x1, ya, e["y1"] + 3, -0.1, e["z0"] + PCB_T + 3)
+        s2 = (body + box(x0, x1, ya, e["y1"] + 3, 0, TB)) & cut2 & m["outer"]   # Velcro recess filled: flat bottom
         out["test2_esp32_holder"] = s2
     # 3. USB-C hole in a strip of the rear wall — print outside face down
     p = m["usb"][1] if m["usb"] and m["usb"][0] == "rear" and not WRAP else None    # (wrap: the cable just sits in a notch)
@@ -926,9 +1004,9 @@ def fit_tests(m):
     names = []
     for nm, sh in out.items():
         bb = sh.bounding_box(); sh = Pos(-(bb.min.X + bb.max.X) / 2, -(bb.min.Y + bb.max.Y) / 2, -bb.min.Z) * sh
-        export_stl(sh, os.path.join(OUT, f"{NAME}_{nm}.stl"), tolerance=0.02, angular_tolerance=0.05)
+        export_stl(sh, os.path.join(D_TEST, f"{nm}.stl"), tolerance=0.02, angular_tolerance=0.05)
         b2 = sh.bounding_box(); names.append(f"{nm} ({b2.size.X:.0f}×{b2.size.Y:.0f}×{b2.size.Z:.0f} mm, {sh.volume * 1.27 / 1000:.0f} g)")
-    note(); note("Fit-test pieces (out/" + NAME + "_test*.stl, already lying flat):")
+    note(); note(f"Fit-test pieces ({os.path.relpath(D_TEST, HERE)}/, already lying flat):")
     for n in names: note("  " + n)
     if "--no-render" not in FLAGS:                  # one picture of them all, as they sit on the bed
         try:
@@ -939,7 +1017,7 @@ def fit_tests(m):
                 laid.append(Pos(xo - bb.min.X, -bb.min.Y, -bb.min.Z) * sh); xo += bb.size.X + 8
             g = out["test6_curve_gauges"]; gb = g.bounding_box()
             laid.append(Pos(-gb.min.X, -gb.max.Y - 12, -gb.min.Z) * g)
-            render(laid, os.path.join(PREV, f"{NAME}_test_pieces.png"), views=((55, -80),), size=(1400, 900),
+            render(laid, os.path.join(PREV_D, "pod_test_pieces.png"), views=((55, -80),), size=(1400, 900),
                    titles=["test pieces as they sit on the bed: screen pocket · ESP32 holder · USB hole · insert/screw/button · recess corner + plate corner; curve gauges below"])
         except Exception as ex:
             note(f"  (test-piece render failed: {ex})")
@@ -1039,14 +1117,20 @@ def main():
         note(f"  plate, outside face down (recommended) {a3:5.0f} mm² needs support  (textured sheet gives a matte finish)")
     note(); note("Hardware:"); hardware_list(m)
 
+    import shutil
+    for d in (D_PRINT, D_TEST, D_CAD): shutil.rmtree(d, ignore_errors=True); os.makedirs(d)   # no stale files from earlier runs
+    os.makedirs(PREV_D, exist_ok=True)
     for name, part in parts.items():
-        export_step(part, os.path.join(OUT, f"{NAME}_{name}.step"))
-        export_stl(part, os.path.join(OUT, f"{NAME}_{name}.stl"), tolerance=0.02, angular_tolerance=0.05)
-    export_stl(to_print(body), os.path.join(OUT, f"{NAME}_body_print.stl"), tolerance=0.02, angular_tolerance=0.05)
-    export_stl(to_print(plate, -N if FLUSH else N), os.path.join(OUT, f"{NAME}_plate_print.stl"), tolerance=0.02, angular_tolerance=0.05)
+        fn = FILE_NAME.get(name, name)
+        export_step(part, os.path.join(D_CAD, f"{fn}.step"))
+        export_stl(part, os.path.join(D_CAD, f"{fn}.stl"), tolerance=0.02, angular_tolerance=0.05)
+    export_stl(to_print(body), os.path.join(D_PRINT, "body.stl"), tolerance=0.02, angular_tolerance=0.05)
+    export_stl(to_print(plate, -N if FLUSH else N), os.path.join(D_PRINT, "back_cover.stl"), tolerance=0.02, angular_tolerance=0.05)
+    for name, part in parts.items():                     # printed clamps etc. (already flat) go with the parts to print
+        if name not in ("body", "plate"): export_stl(part, os.path.join(D_PRINT, f"{FILE_NAME.get(name, name)}.stl"), tolerance=0.02, angular_tolerance=0.05)
     if "--no-tests" not in FLAGS: fit_tests(m)
-    export_step(Compound(children=list(parts.values())), os.path.join(OUT, f"{NAME}_assembly.step"))
-    with open(os.path.join(OUT, f"{NAME}_report.txt"), "w") as f: f.write("\n".join(REPORT) + "\n")
+    export_step(Compound(children=list(parts.values())), os.path.join(D_CAD, "assembly.step"))
+    with open(os.path.join(BASE, "report.txt"), "w") as f: f.write("\n".join(REPORT) + "\n")
 
     if "--no-render" not in FLAGS:
         try:
@@ -1069,7 +1153,7 @@ def make_previews(m, body, plate, clamps, hw):
     hw_cols = [HW_C.get(key(k), (0.6, 0.6, 0.6)) for k in hw_names]
     legend = [("pod", BODY_C)] + [(HW_LABEL[k], HW_C[k]) for k in dict.fromkeys(key(k) for k in hw_names) if k in HW_LABEL]
     glass = [disp_loc(cx, cz) * (Pos(0, 0, -GLASS_T) * cyl(GLASS_R, GLASS_T)) for (cx, cz) in CENTERS]
-    P = lambda n: os.path.join(PREV, f"{NAME}_{n}.png")
+    P = lambda n: os.path.join(PREV_D, f"pod_{n}.png")
     render([body, plate] + clamps + glass, P("outside"),
            colors=[BODY_C, BODY_C if WEDGE else PLATE_C] + [CLAMP_C] * len(clamps) + [(0.10, 0.12, 0.18)] * 3,
            views=((14, -62), (22, -118), (30, 118), (24, 62)), titles=["front", "front, from the right", "back", "back, from the left"])

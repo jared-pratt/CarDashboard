@@ -1,0 +1,4 @@
+# Screens snap in, no M2 screws: two hooks grip the sides of each screen's tab and a springy arm from the top wall
+# grips its top edge. Push each screen straight in until it clicks. Made to go in once (prying it out may break a hook).
+[displays]
+mount = "snap"

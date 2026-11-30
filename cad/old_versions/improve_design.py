@@ -20,8 +20,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 from build_enclosure import pcb_outline, PCB_R, PCB_TAB_END, PCB_T, GLASS_R, GLASS_T, HDR_Y, HDR_SPAN, DUPONT_BACK
 
 HERE = os.path.dirname(__file__); OUT = os.path.join(HERE, "out"); os.makedirs(OUT, exist_ok=True)
-body0  = import_step(os.path.join(HERE, "Part Studio 1 - Part 1.step"))
-plate0 = import_step(os.path.join(HERE, "Part Studio 2 - Part 1.step"))
+body0  = import_step(os.path.join(HERE, "..", "reference", "Part Studio 1 - Part 1.step"))
+plate0 = import_step(os.path.join(HERE, "..", "reference", "Part Studio 2 - Part 1.step"))
 
 # ── measured from the owner's model ────────────────────────────────────────────────
 Y_WALL   = 2.9            # inner face of the front wall (displays press against it)

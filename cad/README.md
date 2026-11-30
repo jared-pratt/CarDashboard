@@ -8,12 +8,12 @@ from a settings file so you can change anything and regenerate. **You edit
 
 ```
 cd ~/Desktop/CarCoach/cad
-./.venv/bin/python pod.py                              # → out/pod_*, previews/pod_*, out/pod_report.txt
-./.venv/bin/python pod.py presets/curved_bottom.toml   # a preset on top → out/pod-curved_bottom_*
+./.venv/bin/python pod.py                              # → out/ (print/, test_pieces/, onshape/, report.txt) + previews/
+./.venv/bin/python pod.py presets/snap_screens.toml    # a preset on top → out/presets/snap_screens/ (same layout)
 ./.venv/bin/python pod.py --window-styles              # also redraw previews/window_styles.png
 ```
 
-Each run checks itself and writes `out/<name>_report.txt`:
+Each run checks itself and writes `out/report.txt` (`out/presets/<name>/report.txt` for a preset):
 - **Fit:** stand-ins for the screens (with jumpers), the ESP32 (jumpers, USB plug), the USB-C socket and the buttons, tested against every part.
 - **Insertion:** each screen can be pushed straight into its pocket.
 - **Screws:** clearance, countersink and thread engagement.
@@ -21,16 +21,28 @@ Each run checks itself and writes `out/<name>_report.txt`:
 
 Read the report after a change; it names anything that collides and where.
 
-### Files
-| File | Use |
+### Folders
+| Folder / file | What's in it |
 |---|---|
-| `out/pod_body_print.stl`, `out/pod_plate_print.stl` | **print these**: already turned to the right orientation |
-| `out/pod_test1…6_*.stl` | small fit-test pieces and the bottom-curve gauges, see "Test pieces first" |
-| `out/pod_body.step`, `out/pod_plate.step`, `out/pod_assembly.step` | Onshape: *Insert → Import*, to look at, measure, or tweak with Move face / Fillet |
+| `pod.py`, `pod_settings.toml`, `render.py` | the generator, its settings, and the preview renderer |
+| `presets/` | ready-made variations (below), each one checked |
+| `out/print/` | **print these**: `body.stl` and `back_cover.stl` (plus clamps with `clamp_mount`), already turned to the right orientation |
+| `out/test_pieces/` | small fit-test pieces and the bottom-curve gauges, see "Test pieces first" |
+| `out/onshape/` | `body.step`, `back_cover.step`, `assembly.step` for Onshape (*Insert → Import*), plus plain STLs |
+| `out/report.txt` | fit, screw and print checks for the last run |
+| `out/presets/<name>/` | the same four things for a preset run |
+| `previews/` | renders of the current design (`previews/presets/<name>/` for presets) |
+| `reference/` | your original Onshape exports and the photo render they were measured from |
+| `old_versions/` | the v2 arc and v3 scripts and their renders (history only) |
+| `tools/` | one-off inspection scripts used while measuring your STEP files |
+
+`out/` and `previews/presets/` are generated (not in git); run `pod.py` to rebuild them.
+
+| Preview | Shows |
+|---|---|
 | `previews/pod_outside.png`, `pod_exploded.png`, `pod_inside.png`, `pod_cutaway.png`, `pod_plate.png`, `pod_test_pieces.png` | renders: outside with the screens in, inside with the plate off and the hardware coloured, a cut through the right screen + button, the plate both sides. Drawn by `render.py`, a small z-buffer renderer (numpy only) with outlines |
 | `previews/window_styles.png` | the 5 window-edge options, close-up + cut-through profile |
 | `previews/pod_screen_mount.png` | one screen pocket with its 2 tab screws and lip |
-| `presets/*.toml` | ready-made variations (below), each one checked |
 
 ### What changed vs. your pod
 - **Back plate screws:** M3 countersunk into **M3 × 5.7 brass heat-set inserts**, laid out the way the robot does it:
@@ -69,7 +81,8 @@ Read the report after a change; it names anything that collides and where.
 ### Presets (`./.venv/bin/python pod.py presets/<name>.toml`)
 | Preset | What |
 |---|---|
-| `curved_bottom` | concave bottom (R300 left-right) for a rounded column shroud |
+| `snap_screens` | screens snap in, no M2 screws: hooks grip each tab's sides and a springy arm from the top wall grips the top edge. Push in until it clicks; made to go in once |
+| `curved_bottom` | concave bottom (R300 left-right) for a rounded column shroud (your settings now use R250, matched with the gauge) |
 | `window_fillet` / `window_bezel` / `window_inset` / `window_plain` | the other window edges (default is the 45° chamfer) |
 | `low_usb` | USB-C hole at the lowest spot on the back (7.3 mm) |
 | `panel_socket` | panel-mount USB-C extension instead of the cable hole (flange outside in a 1 mm recess, 2 × M2 + nuts) |
@@ -146,7 +159,7 @@ positions pass the fit check; the button over the board gets 1.5 mm to the jumpe
 1. Pull the supports out of the recess, then heat-set the 8 M3 × 4 inserts into the seat (iron straight down).
 2. Screens (cover off, back wide open): tab **down**. Slide each one 1 mm toward its tab, push it in, slide it up under the lip, then 2 × M2 × 5 through the tab holes, straight in from behind. Plug their jumpers in.
 3. Lay the USB-C cable in from the back and zip-tie it to the bridge inside, leaving enough slack to reach the ESP32 and to drop it into the cover's notch.
-4. ESP32 module side **down**, USB-C toward the middle: tuck its right end under the hooks on the right wall, then press the left end down until it clicks. Plug in the jumpers and the USB-C cable.
+4. ESP32 module side **down**, USB-C toward the middle: set it on the four corner seats and press straight down until both ends click. To take it out, pull one end's two hooks outward and lift. Plug in the jumpers and the USB-C cable.
 5. Buttons through the plate (nut inside), wire them, then fit the cover (cable in its notch) and screw it down with 8 × M3 × 8.
 
 ### Measure before printing
@@ -157,7 +170,7 @@ USB-C plug fits the 16 × 9 hole (`usb.slot`). Then re-run and read the report.
 
 ## v3 — your design, improved
 
-`improve_design.py` takes your Onshape exports (`Part Studio 1/2 - Part 1.step`) and adds
+`old_versions/improve_design.py` takes your Onshape exports (`reference/Part Studio 1/2 - Part 1.step`) and adds
 features **without changing the outside** (still 142.4 × 50 × 57 mm, flat front, sloped back plate):
 
 1. **Display holder** — your open display bay now has three pockets in the exact PCB outline
@@ -202,8 +215,8 @@ so it comes out matte instead of glossy — less glare than your current face-do
 ## v2 — arc alternative (not used)
 
 Parametric pod for the three 1.28" GC9A01 displays + ESP32, generated by
-`build_enclosure.py` (build123d). Your original Onshape exports are kept here
-too (`Part Studio 1/2 - Part 1.step`).
+`old_versions/build_enclosure.py` (build123d). Your original Onshape exports are in
+`reference/`.
 
 ```
 cd ~/Desktop/CarCoach/cad
