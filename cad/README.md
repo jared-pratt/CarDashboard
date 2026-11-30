@@ -61,6 +61,7 @@ Read the report after a change; it names anything that collides and where.
   - The plate is thinned to 2 mm around each one so the nut gets enough thread.
   - The check models each as Ø9.6 × 18 mm plus 6 mm for the soldered wires, and the report gives each one's clearance.
   - Left and centre have 6.1 mm. The right one sits between the ESP32's two pin rows with 1.5 mm to the generous jumper stand-ins (see `previews/pod_cutaway.png`).
+- **Top:** rounds smoothly into the sides (`shape.top_radius`, r14; the inside follows so the walls stay 3 mm; the back cover's top corners and corner screws follow the curve). `top_radius = 0` gives the square-shouldered version.
 - **Shape:** same width and height, 53 mm deep (yours 50) so the ESP32's jumpers fit under the back. The back slopes 48° (yours ≈ 49°), and the outside edges are r5 (yours r8 left the corners < 1 mm thick).
 - **Bottom:** 1 mm Velcro recess, or a concave curve to match your column (`bottom.curve_radius`, with how to measure it in the comment).
 - **Cable-tie bridges** on the floor for the jumper bundles.
@@ -88,9 +89,10 @@ stand-in, because it shrinks and flows differently, and these fits are tenths of
 |---|---|---|
 | `pod_test1_screen_pocket.stl` | a screen drops in, slides under the lip, both M2×5 bite, the window lines up with the lit area | tight → `displays.pocket_fit` 0.3–0.35; window off → `window_d` |
 | `pod_test2_esp32_holder.stl` | the board clicks in on the ledges, doesn't rattle, nothing presses EN/BOOT | too stiff/loose → `esp32.hook_overlap` (0.6–1.0); board size → `esp32.length/width` |
-| `pod_test3_usb_hole.stl` | your cable's plug pushes through | → `usb.slot` |
+| `pod_test3_usb_hole.stl` | (only without `wrap_rear`) your cable's plug pushes through | → `usb.slot` |
 | `pod_test4_insert_screw_button.stl` | heat-set an insert, screw the plate piece on with an M3×8 countersunk: head sits flush; a button + nut fits | insert loose → `plate.insert_d` 3.9; head proud → `csk_depth` |
-| `pod_test5_recess_corner.stl` | a corner of the recess (with its seat and an insert boss) + the matching plate corner: the plate drops in flush with an even gap | tight → `plate.gap` 0.4; proud/sunk → `plate.thickness` |
+| `pod_test5_recess_corner.stl` | a top corner of the recess (with its seat and an insert boss) + the matching cover corner: the cover drops in flush with an even gap | tight → `plate.gap` 0.4; proud/sunk → `plate.thickness` |
+| `pod_test7_cover_bottom_corner.stl` | a bottom corner: the bend and the lower strip, its ledges and a strip screw, + the matching cover corner | same as above |
 | `pod_test6_curve_gauges.stl` | six thin strips with the pod's bottom profile: flat, R800, R500, R350, R250, R180 (labelled). Hold each across the steering column where the pod sits: the right one touches all the way along, without rocking on the middle and without a gap in the middle | set `bottom.curve_radius` to it (0 = flat), or use `presets/curved_bottom.toml`. Between two? Pick the flatter one, the Velcro takes up a little |
 
 Fix the settings, re-run, then print the real thing.
@@ -99,7 +101,7 @@ Fix the settings, re-run, then print the real thing.
 | Part | File | Orientation | Supports |
 |---|---|---|---|
 | body | `pod_body_print.stl` | lying on its back (already turned) | **only under the plate's seat inside the recess** (3 mm tall). Orca: Support → enable, *On build plate only*, threshold 50°, top Z distance 0.2 mm, 2 interface layers. Nothing else in the body needs it; the supports peel out of the recess and their marks are hidden under the plate. **Brim 5 mm** (only the frame touches the bed). |
-| plate | `pod_plate_print.stl` | outside face down (already turned): matte textured outside | none |
+| back cover | `pod_plate_print.stl` | sloped part outside face down (already turned): matte textured outside; the lower strip leans up at 48° | none |
 | clamps (`clamp_mount` only) | `pod_clamp*.stl` | flat | none |
 
 Start from Orca's generic PETG-CF profile, then set:
@@ -121,12 +123,15 @@ Start from Orca's generic PETG-CF profile, then set:
 Heat: PETG-CF softens at roughly 75–80 °C. In front of the cluster under the dash hood it's fine. Avoid
 leaving it in direct sun on top of the dash in summer. ASA would be the step up if it ever sags.
 
-### Back plate: inset (like the robot head)
-`plate.style = "inset"` (default): the back plate drops into a recess in the back and sits flush with it.
-- A frame of the body runs round it (`plate.border`), with a thin even gap (`plate.gap`, 0.3 mm), rounded corners and rounded outer back edges.
-- It rests on a seat 3 mm down: 10 mm wide at the top and bottom, a thin 2.5 mm ledge at the sides so the ESP32's pins still fit under it.
-- 8 × M3 × 8 countersunk screws, 4 along the top and 4 along the bottom in matching places (corners + 2 between the screens), into **short M3 × 4 heat-set inserts**. The short inserts keep the bottom bosses clear of the ESP32's jumpers.
-- The other looks are still there: `"flush"` (the plate is the back 3 mm of the shape, with a seam line round the edge) or `"on_top"` (the old plate on top).
+### Back cover: inset, wraps down the back (like the robot head)
+`plate.style = "inset"` + `plate.wrap_rear = true` (default). The back cover is one L-shaped piece: the sloped back
+plus the strip below it, down to a short border along the bottom (`plate.rear_border`).
+- **Cover off:** the whole back is open, so you can screw the screens in straight from behind with a normal screwdriver, then fit the ESP32 and do the wiring.
+- **Cover on:** it sits in a recess framed by the body: flush, a thin even gap (`plate.gap`, 0.3 mm), rounded corners, rounded outer back edges.
+- **Seats:** the sloped part rests on a 10 mm seat along the top and thin ledges at the sides; the lower strip rests on ledges at the sides and along the bottom.
+- **Screws:** 8 × M3 × 8 countersunk into short M3 × 4 heat-set inserts. 4 go along the top of the slope, and 4 go straight into the lower strip at the same left-right spots.
+- **Cable:** it sits in a notch in the cover's bottom edge, so the cover comes off without unplugging anything.
+- **Other looks:** `wrap_rear = false` gives a plate on the slope only, with screwdriver holes in the lower back wall (`displays.tool_holes`). `"flush"` and `"on_top"` are the earlier plates.
 
 ### ESP32: either side
 There's a holder on the right wall (default) and a mirror-image one on the left (`esp32.both_sides`).
@@ -139,10 +144,10 @@ positions pass the fit check; the button over the board gets 1.5 mm to the jumpe
 
 ### Assembly
 1. Pull the supports out of the recess, then heat-set the 8 M3 × 4 inserts into the seat (iron straight down).
-2. Screens: tab **down**. Slide each one 1 mm toward its tab, push it in, slide it up under the lip, then 2 × M2 × 5 through the tab holes. Plug their jumpers in.
-3. Push the USB-C cable's plug in through the hole and zip-tie the cable to the bridge just inside, leaving enough slack to reach the ESP32.
+2. Screens (cover off, back wide open): tab **down**. Slide each one 1 mm toward its tab, push it in, slide it up under the lip, then 2 × M2 × 5 through the tab holes, straight in from behind. Plug their jumpers in.
+3. Lay the USB-C cable in from the back and zip-tie it to the bridge inside, leaving enough slack to reach the ESP32 and to drop it into the cover's notch.
 4. ESP32 module side **down**, USB-C toward the middle: tuck its right end under the hooks on the right wall, then press the left end down until it clicks. Plug in the jumpers and the USB-C cable.
-5. Buttons through the plate (nut inside), wire them, then drop the plate into its recess and screw it down with 8 × M3 × 8.
+5. Buttons through the plate (nut inside), wire them, then fit the cover (cable in its notch) and screw it down with 8 × M3 × 8.
 
 ### Measure before printing
 The ESP32 size is a guess: set `esp32.length`, `width` and `usb_overhang`. Check your

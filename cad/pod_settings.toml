@@ -22,6 +22,7 @@ rear_wall_height  = 16.0     # vertical strip at the bottom of the back (USB-C g
                              # → the back slopes at 48° (yours ≈ 49°). Keep it under ~50° or the
                              #   body needs support when printed lying on its back.
 edge_radius       = 5.0      # rounding of the outside edges. Yours: 8 (too much for 3 mm walls)
+top_radius        = 14.0     # rounding where the top meets the sides, so the top flows into them (0 = same as edge_radius)
 edge_style        = "round"  # "round" | "chamfer"
 back_edges        = "sharp"  # plate.style = "on_top" only: edges round the back ("sharp" prints clean | "round")
 
@@ -57,6 +58,8 @@ jumper_depth     = 22.0      # how far the header + Dupont plugs stick out behin
 mount            = "tab_screws"   # "tab_screws" (2× M2 through the tab holes + lip) | "clamp" (printed clamp, 4× M2) | "none"
 tab_screw        = "self_tapping" # "self_tapping" (M2×5 into a 1.6 pilot) | "insert" (M2×4 into an M2×3 heat-set insert)
 far_edge_lip     = true      # tab_screws only: small lip over the far edge so the PCB can't lift
+tool_holes       = false     # without plate.wrap_rear: a screwdriver hole in the lower back wall behind each tab screw
+tool_hole_d      = 4.5       # big enough for a precision screwdriver's shaft
 lip_overlap      = 0.7       # how far the lip reaches over the PCB
 
 [esp32]
@@ -80,7 +83,7 @@ type      = "slot"           # "slot"  (a hole your cable + its plug pass throug
                              # "direct" (the ESP32's own port through the side wall) | "none"
 location  = "rear_wall"      # panel/slot: "rear_wall" (vertical strip at the bottom of the back) | "plate"
 x         = 0.0              # rear wall: centre left-right (0 = centred)
-z         = 8.0              # rear wall: centre height. Lower = cable closer to the column (report shows the lowest)
+z         = 8.5              # rear wall: centre height. Lower = cable closer to the column (report shows the lowest)
 cable_room = 9.5             # straight room the cable needs inside the wall before it can bend (fit check)
 # panel socket (robot values — measure yours when it arrives)
 panel_slot         = [9.6, 4.0]    # window for the socket's metal shell
@@ -103,6 +106,9 @@ style        = "inset"       # "inset": the plate drops into a recess in the bac
                              #   gap all round (like the robot head's back cover). Its seat needs a little support when printing.
                              # "flush": one continuous shape, the plate is its back 3 mm (a seam line round the edges)
                              # "on_top": the plate sits on the back
+wrap_rear    = true          # inset: the cover also wraps down over the lower back wall, so with it off the
+                             #  whole back is open (straight screwdriver access to the screens, no extra holes)
+rear_border  = 5.0           # wrap: height of the body's border along the bottom of the back
 border       = 1.5           # inset: flat frame of body round the plate (plus the edge rounding)
 gap          = 0.3           # inset: gap round the plate (0.2 snug … 0.4 easy)
 corner_r     = 4.0           # inset: corner rounding of the plate / recess
@@ -112,7 +118,7 @@ seat_sides   = 2.5           # inset: same for its left and right edges
 side_frame_t = 1.5           # inset: thickness of the seat at the sides (thin so the ESP32's pins fit under it)
 screw_edge   = 4.5           # inset: screw centres this far in from the plate edge
 inset_screws_top_x    = [-22.1, 22.1]   # inset: screws besides the 4 corners, along the top (between the screens)
-inset_screws_bottom_x = [-22.1, 22.1]   # inset: same along the bottom (short M3×4 inserts keep these clear of the ESP32)
+inset_screws_bottom_x = [-22.1, 22.1]   # inset: same along the bottom (wrap: these go straight into the lower strip)
 back_edge_radius = 2.5       # inset/flush: rounding of the outside back edges
 seam         = 0.5           # flush only: small V-groove where body and plate meet
 thickness    = 3.0           # 3 mm so the M3 countersunk heads sit flush

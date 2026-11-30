@@ -1,3 +1,3 @@
-# USB-C hole as low as it goes on the rear wall (its bottom just above the inside floor).
+# USB-C cable as low as it goes on the back (just above the bottom border).
 [usb]
-z = 7.3
+z = 7.5

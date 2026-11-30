@@ -39,4 +39,6 @@ Status file for the enclosure work (so it can be resumed). Update the checklist 
 - [x] New renderer (render.py: numpy z-buffer, outlines); previews: outside, exploded, inside, cutaway, plate, test pieces
 - [x] Owner: flush wasn't what they meant → inset plate (robot-head style): recess + frame + 0.3 gap, seat 3 mm down (supports only there when printed on its back), 5 screws (top row + bottom middle), test5 recess corner piece
 - [x] Even screw pattern: 4 top + 4 bottom, M3×8 into short M3×4 inserts (bottom bosses clear the ESP32); curve gauges (test6) for the column; STLs exported with finer curves
-- [ ] Owner: print test pieces + gauges, pick curve_radius (length/width/USB overhang) and the panel USB-C socket; pick window edge + bottom curve; print v4, report fit
+- [x] Screwdriver access to the tab screws: back cover wraps down over the lower back wall (L-shaped, wrap_rear), 4 screws top + 4 straight into the strip, cable in a notch; whole back opens. (Tool holes kept as an option without wrap.)
+- [x] Owner picked design B: top rounds into the sides (top_radius 14, inside r11, elliptical cover corners, corner screws on the curve)
+- [ ] Owner: print test pieces + gauges, pick curve_radius, pick edge radius (r3/r4/r5 compared) (length/width/USB overhang) and the panel USB-C socket; pick window edge + bottom curve; print v4, report fit

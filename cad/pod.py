@@ -64,6 +64,7 @@ USE_LIP = DS["far_edge_lip"] and DS["mount"] == "tab_screws"
 FLUSH = PL["style"] == "flush"                  # the plate is the back 3 mm of one continuous wedge
 INSET = PL["style"] == "inset"                  # the plate drops into a recess, framed by the body (like the robot head)
 WEDGE = FLUSH or INSET                          # outer shape includes the plate's thickness
+WRAP = INSET and PL["wrap_rear"]                # the inset cover also wraps down over the lower back wall
 LIP_OVER = DS["lip_overlap"]
 SLACK = LIP_OVER + 0.3 if USE_LIP else 0.0      # room to slide each screen toward its tab while fitting it
 CENTERS = [(-DS["spacing"], DS["center_height"]), (0.0, DS["center_height"]), (DS["spacing"], DS["center_height"])]
@@ -106,6 +107,16 @@ def pcb_outline(grow=0.0, tab_extra=0.0):
         with Locations((0, (top + bot) / 2)): Rectangle(TAB_W + 2 * grow, top - bot)
     return s.sketch
 
+def xz_rrect(w, z0, z1, r):
+    """Rounded rectangle on a vertical (x, z) plane, x centred, z from z0 to z1 — Plane.XZ extrudes toward -y."""
+    with BuildSketch(Plane.XZ) as s:
+        with Locations((0, (z0 + z1) / 2)): RectangleRounded(w, z1 - z0, min(r, w / 2 - 0.01, (z1 - z0) / 2 - 0.01))
+    return s.sketch
+
+def rear_loc(x, z):
+    """Frame on the inner face of the lower back strip: +Z points out the back."""
+    return Plane(origin=(x, D - TR, z), x_dir=(1, 0, 0), z_dir=(0, 1, 0)).location
+
 def rrect(w, h, r):
     with BuildSketch() as s: RectangleRounded(w, h, min(r, w / 2 - 0.01, h / 2 - 0.01))
     return s.sketch
@@ -125,6 +136,47 @@ def sagitta():
     span = W if BT["curve_axis"] == "side_to_side" else D
     return R - math.sqrt(R * R - (span / 2) ** 2)
 
+def sharp_edges(sol, deg=12.0):
+    """Edges where the two faces meet at a real angle (skips the smooth seams of existing roundings)."""
+    out = []
+    for e in sol.edges():
+        fs = [f for f in sol.faces() if any(e.is_same(k) for k in f.edges())]
+        if len(fs) != 2: continue
+        p = e.position_at(0.5)
+        try:
+            if fs[0].normal_at(p).get_angle(fs[1].normal_at(p)) > deg: out.append(e)
+        except Exception:
+            out.append(e)
+    return out
+
+def top_corner():
+    """Where the top-to-side rounding meets the back: centre (u, v) of the elliptical corner on the seat plane, or None."""
+    rt = SH["top_radius"]
+    if rt <= SH["edge_radius"]: return None
+    t = PL["thickness"] if WEDGE else 0.0
+    zc = H - rt
+    y = D + (t - (zc - RWH) * N.Z) / N.Y
+    return W / 2 - rt, (Vector(0, y, zc) - B).dot(UP_SLOPE), rt, rt / UP_SLOPE.Z     # ue, ve, a, b (face corner)
+
+def outline_sketch(pu, v0, v1, r0, v_ref, grow=0.0, n=24):
+    """Plate/recess outline on the seat plane, in slope_loc(on_slope(0, v_ref)) coordinates (local y = v_ref - v).
+    Top corners follow the top-to-side rounding (elliptical) when there is one, else radius r0."""
+    pu, v0, v1, r0 = pu + grow, v0 - grow, v1 + grow, r0 + grow
+    tc = top_corner()
+    pts = []
+    def arc(cu, cv, a, b, a0, a1):
+        for k in range(n + 1):
+            th = math.radians(a0 + (a1 - a0) * k / n); pts.append((cu + a * math.cos(th), cv + b * math.sin(th)))
+    arc(-pu + r0, v0 + r0, r0, r0, 180, 270)
+    arc(pu - r0, v0 + r0, r0, r0, 270, 360)
+    if tc:
+        ue = tc[0]; ve = tc[1]; a = pu - ue; b = v1 - ve
+        arc(ue, ve, a, b, 0, 90); arc(-ue, ve, a, b, 90, 180)
+    else:
+        arc(pu - r0, v1 - r0, r0, r0, 0, 90); arc(-pu + r0, v1 - r0, r0, r0, 90, 180)
+    with BuildSketch() as s: Polygon(*[(u, v_ref - v) for (u, v) in pts], align=None)
+    return s.sketch
+
 def slope_face(o):
     faces = [f for f in o.faces() if f.geom_type == GeomType.PLANE and f.normal_at().dot(N) > 0.999]
     return max(faces, key=lambda f: f.area) if faces else None
@@ -139,9 +191,13 @@ def outer_solid():
     with BuildSketch(Plane.YZ) as prof:
         Polygon((0, -s), (0, H), (ay, H), (D, bz), (D, -s), align=None)
     o = Pos(-W / 2, 0, 0) * extrude(prof.sketch, W)
-    r = SH["edge_radius"]
+    r, rt = SH["edge_radius"], SH["top_radius"]
+    if rt > r:                                      # the top flows into the sides
+        top_side = [e for e in o.edges() if abs(e.center().Z - H) < 1e-6 and abs(abs(e.center().X) - W / 2) < 1e-6]
+        try: o = fillet(top_side, rt)
+        except Exception as ex: note(f"  NOTE: top rounding failed ({type(ex).__name__}) — try a smaller top_radius")
     if r > 0:
-        edges = list(o.edges())
+        edges = sharp_edges(o)
         if WEDGE or SH["back_edges"] == "sharp":
             back = slope_face(o).edges()
             edges = [e for e in edges if not any(e.is_same(k) for k in back)]
@@ -320,16 +376,42 @@ def build():
         pv0, pv1 = v_lo + fb + bd + g, v_hi - ft - bd - g
         plate_rect = (pu, pv0, pv1)
         ou0, ou1, ov0, ov1 = -pu + PL["seat_sides"], pu - PL["seat_sides"], pv0 + PL["seat"], pv1 - PL["seat"]
+        btn_ref = (ov0, ov1)
         Lp = slope_loc(on_slope(0, (pv0 + pv1) / 2))
-        lower = o - Lp * extrude(rrect(2 * pu + 2 * g, pv1 - pv0 + 2 * g, PL["corner_r"] + g), t + 3)   # the recess
+        if WRAP:
+            # an L-shaped recess: the sloped back down to the bend, then on down the lower back wall to a short border
+            zsb, vb = PL["rear_border"], -15.0
+            Lw = slope_loc(on_slope(0, 0))
+            lower = o - Lw * extrude(outline_sketch(pu, vb, pv1, 0.5, 0.0, g), t + 3)
+            ztop = RWH + 20
+            lower -= Pos(0, D + 1, 0) * extrude(xz_rrect(2 * pu + 2 * g, zsb - g, ztop, PL["corner_r"] + g), TR + 1)
+            ov0 = -8.0                                   # the opening runs right down to the bend
+            plate_rect = (pu, pv0, pv1)
+        else:
+            lower = o - slope_loc(on_slope(0, 0)) * extrude(outline_sketch(pu, pv0, pv1, PL["corner_r"], 0.0, g), t + 3)   # the recess
     if FLUSH and PL["seam"] > 0:                    # small V-groove where body and plate meet
         try: lower = chamfer(slope_face(lower).outer_wire().edges(), PL["seam"])
         except Exception as ex: note(f"  NOTE: seam chamfer on the body failed ({type(ex).__name__})")
 
     cav = Pos(0, TF, TB) * Box(W - 2 * TS, D - TF - TR, H - TB - TT, align=(C, MN, MN))
+    if SH["top_radius"] > SH["edge_radius"]:        # inside follows the top rounding, so the wall stays even
+        ri = SH["top_radius"] - max(TS, TT)
+        ce = [e for e in cav.edges() if abs(e.center().Z - (H - TT)) < 1e-6 and abs(abs(e.center().X) - (W / 2 - TS)) < 1e-6]
+        if ri > 0.5 and ce: cav = fillet(ce, ri)
     under = slope_loc(on_slope(0, 0)) * Pos(0, 0, -RIM_T) * Box(1000, 1000, 1000, align=(C, C, MX))
     body = lower - (cav & under)
-    body -= slope_loc(on_slope((ou0 + ou1) / 2, (ov0 + ov1) / 2)) * Box(ou1 - ou0, ov1 - ov0, 30)
+    if INSET:                                       # through the seat frame only
+        body -= slope_loc(on_slope((ou0 + ou1) / 2, (ov0 + ov1) / 2)) * Pos(0, 0, -0.5) * Box(ou1 - ou0, ov1 - ov0, RIM_T + 4)
+    else:
+        body -= slope_loc(on_slope((ou0 + ou1) / 2, (ov0 + ov1) / 2)) * Box(ou1 - ou0, ov1 - ov0, 30)
+    if WRAP:                                        # ledges behind the cover's lower strip: both sides + along the bottom
+        pu = plate_rect[0]; zsb = PL["rear_border"]; yl0, yl1 = D - TR - 1.5, D - TR + 0.01
+        for sx in (-1, 1):
+            body += box(sx * (pu - PL["seat_sides"]), sx * (W / 2 - TS + 0.01), yl0, yl1, zsb - 1, RWH + 8) & below & lower
+        nw = US["cable_d"] + 1.5 if US["type"] == "slot" else (US["panel_hole_spacing"] + 5.2 if US["type"] == "panel" else 0)
+        ledge = box(-pu, pu, yl0, yl1, TB - 0.01, zsb + 1.5)
+        if nw: ledge -= box(-nw / 2, nw / 2, yl0 - 1, yl1 + 1, TB - 1, zsb + 3)
+        body += ledge & lower
     if INSET and PL["side_frame_t"] < RIM_T:        # thin the seat at the sides so the ESP32's pins fit under it
         st, mid = PL["side_frame_t"], slope_loc(on_slope(0, (ov0 + ov1) / 2))
         wseat = W / 2 - TS - ou1
@@ -337,7 +419,19 @@ def build():
             body -= mid * Pos(sx * (ou1 + wseat / 2), 0, -(RIM_T + st) / 2) * Box(wseat + 0.02, ov1 - ov0, RIM_T - st)
 
     # plate screws: bosses with M3 heat-set inserts, square to the back
-    if INSET:                                       # 4 corners + the same extras along the top and the bottom
+    rear_pts = []
+    if WRAP:                                        # top row into the seat on the slope, bottom row straight into the lower strip
+        pu, pv0, pv1 = plate_rect; e5 = PL["screw_edge"]
+        tc = top_corner()
+        if tc:                                      # on the curved corner, e5 in from the edge, at 45°
+            ue, ve = tc[0], tc[1]; a, b = pu - ue - e5, pv1 - ve - e5
+            cu, cv = ue + a * math.cos(math.radians(45)), ve + b * math.sin(math.radians(45))
+        else:
+            cu, cv = pu - e5, pv1 - e5
+        pts = [(-cu, cv), (cu, cv)] + [(x, pv1 - e5) for x in PL["inset_screws_top_x"]]
+        zs = PL["rear_border"] + PL["gap"] + e5 + 0.5
+        rear_pts = [(-pu + e5, zs), (pu - e5, zs)] + [(x, zs) for x in PL["inset_screws_bottom_x"]]
+    elif INSET:                                     # 4 corners + the same extras along the top and the bottom
         pu, pv0, pv1 = plate_rect; e5 = PL["screw_edge"]
         pts = [(-pu + e5, pv1 - e5), (pu - e5, pv1 - e5), (-pu + e5, pv0 + e5), (pu - e5, pv0 + e5)]      # 4 corners
         pts += [(x, pv1 - e5) for x in PL["inset_screws_top_x"]] + [(x, pv0 + e5) for x in PL["inset_screws_bottom_x"]]
@@ -356,11 +450,14 @@ def build():
         for sl in {0.0, SLACK}:
             pth = disp_loc(cx, cz) * (Pos(0, -sl, -GLASS_T - 14) * extrude(pcb_outline(0.3), 14))
             paths = pth if paths is None else paths + pth
-    for (u, v) in pts:
-        Lc = slope_loc(on_slope(u, v))
-        body += ((Lc * (Pos(0, 0, -boss_len) * cyl(PL["boss_d"] / 2, boss_len))) & lower) - paths
-    for (u, v) in pts:
-        Lc = slope_loc(on_slope(u, v))
+    locs = [slope_loc(on_slope(u, v)) for (u, v) in pts] + [rear_loc(x, z) for (x, z) in rear_pts]
+    for i, Lc in enumerate(locs):
+        b_ = Lc * (Pos(0, 0, -boss_len) * cyl(PL["boss_d"] / 2, boss_len))
+        if i >= len(pts):                           # strip screws: a web down to the floor carries the boss
+            x, z = rear_pts[i - len(pts)]
+            b_ += box(x - 2.0, x + 2.0, D - TR - boss_len, D - TR + 0.01, TB - 0.01, z)
+        body += (b_ & lower) - paths
+    for Lc in locs:
         body -= Lc * (Pos(0, 0, -ins_depth) * cyl(PL["insert_d"] / 2, ins_depth + 0.01))
         body -= Lc * (Pos(0, 0, -ins_depth - step) * Cone(M3_PILOT / 2, PL["insert_d"] / 2, step + 0.01, align=(C, C, MN)))
         body -= Lc * (Pos(0, 0, -pilot_depth) * cyl(M3_PILOT / 2, pilot_depth + 0.01))
@@ -382,7 +479,7 @@ def build():
         if eh is not None: body += eh & lower; holders.append(eh)
 
     spot = usb_spot(e)
-    if spot and spot[0] == "rear":
+    if spot and spot[0] == "rear" and not WRAP:
         p = spot[1]
         if US["type"] == "panel":                 # robot style: flange flat on the OUTSIDE, socket through the slot, nuts inside
             fw, fh = US["panel_flange"]; rc = US["panel_recess"]
@@ -402,6 +499,27 @@ def build():
         body -= box(p.X - sgn * (TS + 1), p.X + sgn * 1, p.Y - dw / 2, p.Y + dw / 2, p.Z - dh / 2, p.Z + dh / 2)
         body -= box(p.X - sgn * rd, p.X + sgn * 1, p.Y - rw / 2, p.Y + rw / 2, p.Z - rh / 2, p.Z + rh / 2)
 
+    # screwdriver holes in the lower back wall, straight behind each screen's tab screws (screens go in before the ESP32)
+    tool_paths = []
+    if DS["mount"] == "tab_screws" and DS["tab"] == "down" and WRAP:       # cover off: straight in from behind
+        for (cx, cz) in CENTERS:
+            for (hx, hy) in TAB_HOLES:
+                head = disp_loc(cx, cz) * Pos(hx, hy, -GLASS_T - PCB_T - 1.6)
+                a_ = Vector(head.position.X, head.position.Y, head.position.Z)
+                tool_paths.append((a_, Vector(a_.X, D + 2, a_.Z)))
+    elif DS["mount"] == "tab_screws" and DS["tab"] == "down" and DS["tool_holes"]:
+        rh = DS["tool_hole_d"] / 2
+        sw = (US["slot"][0] if US["type"] == "slot" else US["panel_slot"][0]) / 2 if spot and spot[0] == "rear" else -99
+        ux = spot[1].X if spot and spot[0] == "rear" else 0.0
+        for (cx, cz) in CENTERS:
+            for (hx, hy) in TAB_HOLES:
+                head = disp_loc(cx, cz) * Pos(hx, hy, -GLASS_T - PCB_T - 1.6)          # top of an M2 pan head
+                hp = Vector(head.position.X, D + 1, head.position.Z)
+                if abs(hp.X - ux) < sw + 2.25 + rh:                                    # keep clear of the USB hole: tilt a few degrees
+                    hp = Vector(ux + math.copysign(sw + 2.25 + rh, hp.X - ux), hp.Y, hp.Z)
+                body -= Pos(hp.X, D + 1, hp.Z) * Rot(90, 0, 0) * cyl(rh, TR + 2)
+                tool_paths.append((Vector(head.position.X, head.position.Y, head.position.Z), hp))
+
     rear_btns = []
     if BU["location"] == "rear_wall":
         for i in range(int(BU["count"])):
@@ -420,9 +538,23 @@ def build():
             for sx in (-1, 1): body += box(x + sx * 3.0, x + sx * 4.5, y - 1.0, y + 1.0, TB - 0.01, TB + 1.81)
 
     # plate = the flat back face pushed out by its thickness
-    if INSET:
+    if WRAP:
+        pu, pv0, pv1 = plate_rect; zsb, g, vb = PL["rear_border"], PL["gap"], -15.0
+        plate = (o - below) & (slope_loc(on_slope(0, 0)) * extrude(outline_sketch(pu, vb, pv1, 0.5, 0.0), PL["thickness"] + 3))
+        plate += o & box(-W, W, D - TR, D + 1, -10, H) & (Pos(0, D + 1, 0) * extrude(xz_rrect(2 * pu, zsb + g, RWH + 20, PL["corner_r"]), TR + 1))
+        if US["type"] == "slot" and spot and spot[0] == "rear":                # notch for the cable in the bottom edge
+            nw = US["cable_d"] + 1.5; zc = US["z"]
+            plate -= box(spot[1].X - nw / 2, spot[1].X + nw / 2, D - TR - 1, D + 1, zsb - 1, zc)
+            plate -= Pos(spot[1].X, D + 1, zc) * Rot(90, 0, 0) * cyl(nw / 2, TR + 2)
+        elif spot and spot[0] == "rear" and US["type"] == "panel":           # panel socket mounts on the cover's strip
+            p = spot[1]; sw, sh_ = US["panel_slot"]
+            with BuildSketch(Plane.XZ) as sk: SlotCenterToCenter(max(0.01, sw - sh_), sh_)
+            plate -= Pos(p.X, D + 1, p.Z) * extrude(sk.sketch, TR + 2)
+            for sx in (-1, 1):
+                plate -= Pos(p.X + sx * US["panel_hole_spacing"] / 2, D + 1, p.Z) * Rot(90, 0, 0) * cyl(US["panel_hole_d"] / 2, TR + 3)
+    elif INSET:
         pu, pv0, pv1 = plate_rect
-        plate = Lp * extrude(rrect(2 * pu, pv1 - pv0, PL["corner_r"]), PL["thickness"])
+        plate = slope_loc(on_slope(0, 0)) * extrude(outline_sketch(pu, pv0, pv1, PL["corner_r"], 0.0), PL["thickness"])
         if PL["plate_edge_r"] > 0:
             try:
                 of = max(plate.faces(), key=lambda f: (f.center() - B).dot(N))
@@ -449,14 +581,15 @@ def build():
         except Exception as ex:
             note(f"  NOTE: plate edge chamfer failed ({type(ex).__name__})")
     r_top = PL["csk_d"] / 2
-    for (u, v) in pts:
-        Lc = slope_loc(on_slope(u, v))
-        plate -= Lc * (Pos(0, 0, -1) * cyl(PL["clear_d"] / 2, PL["thickness"] + 2))
-        plate -= Lc * (Pos(0, 0, PL["thickness"] - PL["csk_depth"]) * Cone(max(0.05, r_top - PL["csk_depth"]), r_top, PL["csk_depth"] + 0.01, align=(C, C, MN)))   # 90° countersink
+    for i, Lc in enumerate(locs):
+        tl = PL["thickness"] if i < len(pts) else TR
+        plate -= Lc * (Pos(0, 0, -1) * cyl(PL["clear_d"] / 2, tl + 2))
+        plate -= Lc * (Pos(0, 0, tl - PL["csk_depth"]) * Cone(max(0.05, r_top - PL["csk_depth"]), r_top, PL["csk_depth"] + 0.01, align=(C, C, MN)))   # 90° countersink
     btn_pts = []
     if BU["location"] == "plate":
         for i in range(int(BU["count"])):
-            x, v = BU["x"][i], ov0 + BU["along_slope"] * (ov1 - ov0)
+            b0, b1 = btn_ref if INSET else (ov0, ov1)
+            x, v = BU["x"][i], b0 + BU["along_slope"] * (b1 - b0)
             Lc = slope_loc(on_slope(x, v)); btn_pts.append((x, v))
             plate -= Lc * (Pos(0, 0, -1) * cyl(BU["hole_d"] / 2, PL["thickness"] + 2))
             cb = PL["thickness"] - BU["panel_t"]
@@ -470,9 +603,9 @@ def build():
             for sx in (-1, 1): plate -= Lc * (Pos(sx * US["panel_hole_spacing"] / 2, 0, -1) * cyl(US["panel_hole_d"] / 2, PL["thickness"] + 3))
 
     clamp = make_clamp() if DS["mount"] == "clamp" else None
-    return dict(body=body, plate=plate, outer=o, bounds=bnd, opening=(ou0, ou1, ov0, ov1), screws=pts,
+    return dict(body=body, plate=plate, outer=o, bounds=bnd, opening=(ou0, ou1, ov0, ov1), screws=pts + rear_pts, rear_screws=rear_pts,
                 buttons=btn_pts, rear_buttons=rear_btns, esp=e, esp_alt=e_alt, holders=fuse(holders), clamp=clamp, usb=spot, engage=engage,
-                pilot_depth=pilot_depth, boss_len=boss_len, plate_rect=plate_rect)
+                pilot_depth=pilot_depth, boss_len=boss_len, plate_rect=plate_rect, tool_paths=tool_paths)
 
 # ── stand-in hardware for the fit check ───────────────────────────────────────────────────
 def dummies(m):
@@ -568,6 +701,12 @@ def fit_check(m, parts):
         bad += alt_bad
         m["alt_dummies"] = alt
         if not alt_bad: note(f"  ESP32 in the {side}-wall holder instead: also fits")
+    # screwdriver (Ø3 shaft) from outside, through its hole, to each tab screw — the ESP32 isn't in yet
+    for (a_, b_) in m["tool_paths"]:
+        d_ = b_ - a_; L_ = d_.length
+        shaft = Plane(origin=a_ + d_.normalized() * 0.3, z_dir=d_.normalized()).location * Cylinder(1.5, L_ - 0.3, align=(C, C, MN))
+        v, r = vol(shaft, parts["body"])
+        if v > 0.5: note(f"  BLOCKED: screwdriver to the tab screw at x = {a_.X:.1f} hits the pod — {v:.1f} mm³ at {where(r)}"); bad += 1
     # each screen must go in straight from behind (before the ESP32 goes in)
     for i, (cx, cz) in enumerate(CENTERS):
         path = disp_loc(cx, cz) * (Pos(0, -SLACK, -GLASS_T - 12) * extrude(pcb_outline(), 12))      # last 12 mm straight in
@@ -604,6 +743,8 @@ def report_design(m):
     if r > min(TS, TT):
         thin = r - math.hypot(max(r - TS, 0), max(r - TT, 0))
         note(f"  outside edges r{r:g} → thinnest corner {thin:.1f} mm" + ("  ← WARNING: below 1.6 mm, use a smaller edge_radius or thicker walls" if thin < 1.6 else ""))
+    if SH["top_radius"] > SH["edge_radius"]:
+        note(f"  top flows into the sides with an r{SH['top_radius']:g} rounding (inside follows at r{SH['top_radius'] - max(TS, TT):g}, walls stay {min(TS, TT):g} mm)")
     note(f"  screens: {DS['spacing']:g} mm apart, centres {DS['center_height']:g} mm up, tab {DS['tab']}; window Ø{DS['window_d']:g} edge '{DS['window_edge']}'; mount '{DS['mount']}'"
          + (f" + far-edge lip ({LIP_OVER:g} mm)" if USE_LIP else ""))
     if DS["tab"] == "up": note("  firmware: tabs up → set DISPLAY_ROTATION to 2 in src/config.h")
@@ -634,16 +775,24 @@ def report_design(m):
                 rc = min(US["panel_recess"], r_)
                 flat_from = r_ - math.sqrt(max(r_ * r_ - (r_ - rc) ** 2, 0)) if r_ > 0 else 0
                 lowest = max(flat_from + US["panel_flange"][1] / 2 + 0.2, TB + 0.3 + 2.3)
+            elif WRAP:
+                lowest = PL["rear_border"] + US["cable_d"] / 2 + 0.2
             else:
                 lowest = TB + 0.3 + US["slot"][1] / 2
-            what = "panel socket" if US["type"] == "panel" else f"cable through a {US['slot'][0]:g} × {US['slot'][1]:g} slot"
+            what = "panel socket" if US["type"] == "panel" else ("cable through a notch in the cover's bottom edge" if WRAP else f"cable through a {US['slot'][0]:g} × {US['slot'][1]:g} slot")
             note(f"  USB-C: {what} in the rear wall at x = {US['x']:g}, {US['z']:g} mm up (lowest that fits: {lowest:.1f} mm)")
             if US["z"] < lowest - 0.05: note("    WARNING: the hole runs into the rounded bottom edge / floor")
         elif kind == "side":
             note(f"  USB-C: ESP32's own port through the {'right' if e['sgn'] > 0 else 'left'} side, {spot[1].Z:.1f} mm up")
         else:
             note(f"  USB-C: {US['type']} hole in the back plate (not fit-checked — check the socket clears the ESP32)")
-    if INSET:
+    if WRAP:
+        pu, pv0, pv1 = m["plate_rect"]
+        nt, nb = len(m["screws"]) - len(m["rear_screws"]), len(m["rear_screws"])
+        note(f"  back cover: inset, {2 * pu:.1f} mm wide, covers the sloped back AND the lower back wall down to a"
+             f" {PL['rear_border']:g} mm border, flush, {PL['gap']:g} mm gap; {nt} screws along the top + {nb} straight into the lower strip")
+        note("    with it off the whole back is open: screens, ESP32 and wiring all reachable straight from behind")
+    elif INSET:
         pu, pv0, pv1 = m["plate_rect"]
         note(f"  back plate: inset {2 * pu:.1f} × {pv1 - pv0:.1f} mm panel in a recess, flush, {PL['gap']:g} mm gap, framed by the body; "
              f"{len(m['screws'])} screws ({len(m['screws']) // 2} along the top, {len(m['screws']) - len(m['screws']) // 2} along the bottom)")
@@ -692,6 +841,15 @@ def screw_report(m):
         else:
             skin = TF - (3.4 - GLASS_T)
             note(f"  screens: 2× M2×5 each, self-tapping through the tab holes into Ø{M2_PILOT:g} pilots ({skin:.1f} mm of front wall left in front)")
+        if m["tool_paths"] and WRAP:
+            note("    screwdriver: back cover off, straight in from behind to every tab screw (path checked); fit the screens before the ESP32")
+        elif m["tool_paths"]:
+            far = max((b_ - a_).length for a_, b_ in m["tool_paths"])
+            tilt = max(math.degrees(math.acos(abs((b_ - a_).normalized().Y))) for a_, b_ in m["tool_paths"])
+            note(f"    screwdriver: straight in through the {len(m['tool_paths'])} Ø{DS['tool_hole_d']:g} holes in the lower back wall —"
+                 f" needs a precision PH0 with a shaft ≥ {math.ceil((far + 8) / 5) * 5:.0f} mm (at most {tilt:.0f}° off straight); fit the screens before the ESP32")
+        elif DS["tab"] == "up":
+            note("    tabs up: the screws are at the top, behind the top wall — only reachable at an angle through the back opening")
         if skin < 0.8: note("    WARNING: thin skin in front of the screw — a screw tip could mark the front")
     if DS["mount"] == "clamp":
         note("  screens: printed clamp + 4× M2×4 each into Ø1.6 pilots")
@@ -704,7 +862,7 @@ def hardware_list(m):
     elif DS["mount"] == "clamp":
         note("  12× M2×4 screw (clamps)")
     if US["type"] == "slot" and m["usb"]:
-        note("  your USB-C cable (its plug goes through the slot) + 1 zip tie to the strain-relief bridge inside the hole")
+        note("  your USB-C cable" + (" (it sits in a notch in the cover)" if WRAP else " (its plug goes through the slot)") + " + 1 zip tie to the strain-relief bridge inside")
     if US["type"] == "panel" and m["usb"] and m["usb"][0] in ("rear", "plate"):
         note("  1× panel-mount USB-C socket (flange with 2 holes, mounted from outside) + 2× M2×6 + 2× M2 nut, short USB-C cable to the ESP32")
     note(f"  {int(BU['count'])}× 7 mm panel-mount momentary button (yours)")
@@ -728,7 +886,7 @@ def fit_tests(m):
         s2 = (body + box(x0, x1, e["y0"] - 3, e["y1"] + 3, 0, TB)) & cut2 & m["outer"]   # Velcro recess filled: flat bottom
         out["test2_esp32_holder"] = s2
     # 3. USB-C hole in a strip of the rear wall — print outside face down
-    p = m["usb"][1] if m["usb"] and m["usb"][0] == "rear" else None
+    p = m["usb"][1] if m["usb"] and m["usb"][0] == "rear" and not WRAP else None    # (wrap: the cable just sits in a notch)
     if p is not None:
         s3 = body & box(p.X - 15, p.X + 15, D - TR - 0.6, D + 1, -0.1, RWH)
         out["test3_usb_hole"] = Rot(-90, 0, 0) * s3
@@ -759,6 +917,11 @@ def fit_tests(m):
         pc = to_print(m["plate"] & win, N)
         bbb = bc.bounding_box()
         out["test5_recess_corner"] = bc + Pos(bbb.size.X / 2 + 18, 0, 0) * pc
+        if WRAP:                                    # 7. bottom corner: the bend + lower strip, its ledges, a strip screw
+            x0_ = -pu + 9
+            win = box(x0_ - 13, x0_ + 13, D - 22, D + 2, PL["rear_border"] - 3, RWH + 14)
+            bc2 = to_print(body & win); pc2 = to_print(m["plate"] & win, N)
+            out["test7_cover_bottom_corner"] = bc2 + Pos(bc2.bounding_box().size.X / 2 + 22, 0, 0) * pc2
     out["test6_curve_gauges"] = curve_gauges()
     names = []
     for nm, sh in out.items():
@@ -912,7 +1075,7 @@ def make_previews(m, body, plate, clamps, hw):
            views=((14, -62), (22, -118), (30, 118), (24, 62)), titles=["front", "front, from the right", "back", "back, from the left"])
     pulled = Pos(N.X * 28, N.Y * 28, N.Z * 28) * plate                     # plate lifted off along the back
     render([body, pulled] + glass, P("exploded"), colors=[BODY_C, PLATE_C] + [(0.10, 0.12, 0.18)] * 3,
-           views=((26, 125), (18, 60)), titles=["back plate lifted out of its recess" if INSET else "back plate lifted off", "from the left"])
+           views=((26, 125), (18, 60)), titles=["back cover lifted off: the whole back opens" if WRAP else ("back plate lifted out of its recess" if INSET else "back plate lifted off"), "from the left"])
     render([body] + clamps + hw_shapes, P("inside"), colors=[BODY_C] + [CLAMP_C] * len(clamps) + hw_cols,
            views=((52, 96), (36, 58), (36, 128)), titles=["plate off, from behind", "from the back left", "from the back right"],
            legend=legend)
