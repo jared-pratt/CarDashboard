@@ -43,12 +43,22 @@ static inline uint32_t grad3(const uint32_t s[3], float t){
   return t<0.5f ? mixc(s[0],s[1],t*2.0f) : mixc(s[1],s[2],(t-0.5f)*2.0f);
 }
 
+// Fast math for per-pixel shaders. Measured on this ESP32 build: a float divide ~55 cycles, sqrtf ~80,
+// floorf ~65 (library calls). These use only multiplies and are accurate to ~1e-6 relative.
+static inline int ffloor(float x){ int i=(int)x; return i-(x<(float)i); }
+static inline float frsqrt(float x){            // 1/sqrt(x), x>0
+  union{ float f; uint32_t i; } u; u.f=x; u.i=0x5f375a86u-(u.i>>1);
+  float y=u.f; y=y*(1.5f-0.5f*x*y*y); y=y*(1.5f-0.5f*x*y*y); return y;
+}
+static inline float fsqrt(float x){ return x>1e-12f?x*frsqrt(x):0.0f; }
+static inline float frecip(float x){ float r=frsqrt(x); return r*r; }   // 1/x, x>0
+
 // atan2 in degrees, [-180,180], ~0.01° error — much cheaper than atan2f
 static inline float fastAtan2Deg(float y, float x){
   float ax=fabsf(x), ay=fabsf(y);
   float mx=ax>ay?ax:ay, mn=ax>ay?ay:ax;
   if(mx<1e-6f) return 0.0f;
-  float a=mn/mx, s=a*a;
+  float a=mn*frecip(mx), s=a*a;
   float r=((-0.0464964749f*s+0.15931422f)*s-0.327622764f)*s*a+a;
   if(ay>ax) r=1.57079637f-r;
   if(x<0)   r=3.14159274f-r;
@@ -61,10 +71,10 @@ static inline uint32_t hash2(int x,int y,uint32_t seed=0){
   uint32_t h=(uint32_t)x*374761393u+(uint32_t)y*668265263u+seed*2246822519u;
   h=(h^(h>>13))*1274126177u; return h^(h>>16);
 }
-static inline float hashf(int x,int y,uint32_t seed=0){ return (hash2(x,y,seed)&1023)/1023.0f; }
+static inline float hashf(int x,int y,uint32_t seed=0){ return (hash2(x,y,seed)&1023)*(1.0f/1023.0f); }
 // Smooth 1-D value noise in [-1,1]
 static inline float noise1(float x,uint32_t seed){
-  int i=(int)floorf(x); float f=x-i; f=f*f*(3-2*f);
+  int i=ffloor(x); float f=x-i; f=f*f*(3-2*f);
   float a=hashf(i,0,seed)*2-1, b=hashf(i+1,0,seed)*2-1;
   return a+(b-a)*f;
 }
@@ -173,14 +183,45 @@ public:
   template<class T> void fillArc(int x,int y,int r0,int r1,float a0,float a1,T c){ spr.fillArc(x,y-oy,r0,r1,a0,a1,c); }
   template<class T> void drawArc(int x,int y,int r0,int r1,float a0,float a1,T c){ spr.drawArc(x,y-oy,r0,r1,a0,a1,c); }
   template<class T> void fillTriangle(int x0,int y0,int x1,int y1,int x2,int y2,T c){ spr.fillTriangle(x0,y0-oy,x1,y1-oy,x2,y2-oy,c); }
-  template<class T> void drawWideLine(int x0,int y0,int x1,int y1,float r,T c){ spr.drawWideLine(x0,y0-oy,x1,y1-oy,r,c); }
-  template<class T> void drawWedgeLine(int x0,int y0,int x1,int y1,float r0,float r1,T c){ spr.drawWedgeLine(x0,y0-oy,x1,y1-oy,r0,r1,c); }
+  // profiling: time spent in the expensive primitives (µs, reset by the perf log)
+  uint32_t tWedge=0, tShade=0, tGrid=0, tText=0, nWedge=0;
+  // skip lines that can't touch the current band (each band redraws the whole scene)
+  bool missesBand(int y0,int y1,float r) const { float rr=r+2.0f; return (y0>y1?y0:y1)+rr<oy||(y0<y1?y0:y1)-rr>oy+BAND; }
+  template<class T> void drawWideLine(int x0,int y0,int x1,int y1,float r,T c){ if(missesBand(y0,y1,r)) return; uint32_t t=micros(); spr.drawWideLine(x0,y0-oy,x1,y1-oy,r,c); tWedge+=micros()-t; nWedge++; }
+  template<class T> void drawWedgeLine(int x0,int y0,int x1,int y1,float r0,float r1,T c){ if(missesBand(y0,y1,r0>r1?r0:r1)) return; uint32_t t=micros(); spr.drawWedgeLine(x0,y0-oy,x1,y1-oy,r0,r1,c); tWedge+=micros()-t; nWedge++; }
+  // RGB888 colours (what every style uses) take the fast path below
+  void drawWideLine(int x0,int y0,int x1,int y1,float r,uint32_t c){ if(missesBand(y0,y1,r)) return; uint32_t t=micros(); wedgeFast(x0,y0,x1,y1,r,r,c); tWedge+=micros()-t; nWedge++; }
+  void drawWedgeLine(int x0,int y0,int x1,int y1,float r0,float r1,uint32_t c){ if(missesBand(y0,y1,r0>r1?r0:r1)) return; uint32_t t=micros(); wedgeFast(x0,y0,x1,y1,r0,r1,c); tWedge+=micros()-t; nWedge++; }
+  // Anti-aliased wedge (a capsule whose radius goes r0 → r1), blended straight into the band. Only visits
+  // the pixels near the line on each row, so short ink strokes cost a fraction of the generic routine.
+  void wedgeFast(float x0,float y0,float x1,float y1,float r0,float r1,uint32_t c){
+    float R=(r0>r1?r0:r1)+0.6f;
+    int ya=(int)floorf((y0<y1?y0:y1)-R), yb=(int)ceilf((y0>y1?y0:y1)+R);
+    if(ya<oy) ya=oy; if(yb>oy+BAND-1) yb=oy+BAND-1; if(ya>yb) return;
+    float dx=x1-x0, dy=y1-y0, L2=dx*dx+dy*dy, inv=L2>1e-6f?1.0f/L2:0.0f, dr=r1-r0;
+    float idy=fabsf(dy)>1e-3f?1.0f/dy:0.0f;
+    for(int y=ya;y<=yb;y++){
+      float ta=0, tb=1;
+      if(idy!=0){ ta=(y-R-y0)*idy; tb=(y+R-y0)*idy; if(ta>tb){ float s=ta; ta=tb; tb=s; }
+                  ta=ta<0?0:ta>1?1:ta; tb=tb<0?0:tb>1?1:tb; }
+      float xa_=x0+ta*dx, xb_=x0+tb*dx; if(xa_>xb_){ float s=xa_; xa_=xb_; xb_=s; }
+      int xa=(int)floorf(xa_-R), xb=(int)ceilf(xb_+R); if(xa<0) xa=0; if(xb>W-1) xb=W-1;
+      uint16_t* rw=buf[cur]+(y-oy)*W; float py=y-y0;
+      for(int x=xa;x<=xb;x++){
+        float px=x-x0, t=(px*dx+py*dy)*inv; t=t<0?0:t>1?1:t;
+        float r=r0+dr*t, ex=px-t*dx, ey=py-t*dy, d2=ex*ex+ey*ey, ro=r+0.5f;
+        if(d2>=ro*ro) continue;
+        float ri=r-0.5f;
+        blend(rw+x,c,(ri>0&&d2<=ri*ri)?256:(int)((ro-fsqrt(d2))*256));
+      }
+    }
+  }
   template<class T> void fillRectAlpha(int x,int y,int w,int h,uint8_t a,T c){ spr.fillRectAlpha(x,y-oy,w,h,a,c); }
   template<class T> void setTextColor(T c){ spr.setTextColor(c); }
   void setTextSize(float s){ spr.setTextSize(s); }
   void setTextDatum(textdatum_t d){ spr.setTextDatum(d); }
   void setFont(const lgfx::IFont* f){ spr.setFont(f); }
-  template<class S> void drawString(const S& s,int x,int y){ spr.drawString(s,x,y-oy); }
+  template<class S> void drawString(const S& s,int x,int y){ uint32_t t=micros(); spr.drawString(s,x,y-oy); tText+=micros()-t; }
   int textWidth(const char* s){ return spr.textWidth(s); }
 
   // ── Direct pixel access (sprite stores byte-swapped RGB565) ────────
@@ -204,20 +245,25 @@ public:
     int d=bayer[((y&3)<<2)|(x&3)];
     return pack(r+(d>>1), g+(d>>2), b+(d>>1));
   }
-  // a: 0..256
+  // pack without clamping (only for values known to be 0..255)
+  static inline uint16_t packNC(int r,int g,int b){
+    uint16_t s=(uint16_t)(((r&0xF8)<<8)|((g&0xFC)<<3)|(b>>3));
+    return (uint16_t)((s>>8)|(s<<8));
+  }
+  // a: 0..256. The result always lies between the two colours, so no clamping is needed.
   static inline void blend(uint16_t* p, uint32_t c, int a){
     if(a<=0) return;
-    if(a>=256){ *p=pack(cR(c),cG(c),cB(c)); return; }
+    if(a>=256){ *p=packNC(cR(c),cG(c),cB(c)); return; }
     int r,g,b; unpack(*p,r,g,b);
     r+=((cR(c)-r)*a)>>8; g+=((cG(c)-g)*a)>>8; b+=((cB(c)-b)*a)>>8;
-    *p=pack(r,g,b);
+    *p=packNC(r,g,b);
   }
   // Multiply blend (watercolour / ink on paper): out = dst * mix(1, c, a)
   static inline void multiply(uint16_t* p, uint32_t c, int a){
     if(a<=0) return; if(a>256) a=256;
     int r,g,b; unpack(*p,r,g,b);
     int mr=256-((255-cR(c))*a>>8), mg=256-((255-cG(c))*a>>8), mb=256-((255-cB(c))*a>>8);
-    *p=pack(r*mr>>8, g*mg>>8, b*mb>>8);
+    *p=packNC(r*mr>>8, g*mg>>8, b*mb>>8);
   }
   void blendPixel(int x,int y,uint32_t c,int a){
     if(x<0||x>=W) return; uint16_t* r=row(y); if(r) blend(r+x,c,a);
@@ -226,6 +272,7 @@ public:
   // Calls fn(px, x, y, dx, dy, d) for every pixel whose distance d from
   // (cx,cy) lies in [ri-1, ro+1] and which falls in the current band.
   template<class F> void shadeRing(float cx,float cy,float ro,float ri,F&& fn){
+    struct T_{ uint32_t& a; uint32_t t; ~T_(){ a+=micros()-t; } } tm_{tShade,micros()};
     int y0=(int)floorf(cy-ro-1), y1=(int)ceilf(cy+ro+1);
     if(y0<oy) y0=oy; if(y1>oy+BAND-1) y1=oy+BAND-1;
     float ro2=(ro+1)*(ro+1); float rim=ri-1>0?ri-1:0; float ri2=rim*rim;
@@ -239,12 +286,13 @@ public:
       for(int x=xa;x<=xb;x++){
         float dx=x-cx;
         if(xi>0&&dx>-xi&&dx<xi){ x=(int)floorf(cx+xi); continue; }
-        fn(r+x,x,y,dx,dy,sqrtf(dx*dx+dy2));
+        fn(r+x,x,y,dx,dy,fsqrt(dx*dx+dy2));
       }
     }
   }
   // Calls fn(px, x, y) for every pixel of the rect inside the current band.
   template<class F> void shadeRect(int x0,int y0,int w,int h,F&& fn){
+    struct T_{ uint32_t& a; uint32_t t; ~T_(){ a+=micros()-t; } } tm_{tShade,micros()};
     int y1=y0+h-1, x1=x0+w-1;
     if(y0<oy) y0=oy; if(y1>oy+BAND-1) y1=oy+BAND-1;
     if(x0<0)x0=0; if(x1>W-1)x1=W-1;

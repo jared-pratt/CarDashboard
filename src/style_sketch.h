@@ -81,25 +81,40 @@ namespace sketch {
   }
 
   // ── Watercolour ────────────────────────────────────────────────────
+  // The wash's ragged edges come from noise that depends only on the angle (inner/outer edge) or only on
+  // the radius (start/end edge): tabulate it once per call instead of 4 noise evaluations per pixel.
+  static float WA_RI[182], WA_RO[182], WA_TS[132], WA_TE[132], WA_N[300];
+  static inline float lut(const float* L,float i,int n){ int k=(int)i; if(k<0) return L[0]; if(k>=n-1) return L[n-1]; float f=i-k; return L[k]+(L[k+1]-L[k])*f; }
   static void washArc(float rIn,float rOut,float a0,float sweep,uint32_t pig,uint32_t sd,float strength=1){
     if(sweep<0.5f) return;
+    const float d0=rIn-4;                              // (re-tabulated every call: ~300 noise samples vs ~20 000 pixels)
+    for(int k=0;k<182;k++){ float t=k*2.0f; WA_RI[k]=rIn+1.8f*noise1(t*0.06f,sd); WA_RO[k]=rOut+2.2f*noise1(t*0.05f,sd+7); }
+    for(int k=0;k<132;k++){ float d=d0+k*0.5f; WA_TS[k]=1.0f+1.0f*noise1(d*0.25f,sd+5); WA_TE[k]=sweep+2.5f*noise1(d*0.25f,sd+3); }
+    for(int k=0;k<300;k++) WA_N[k]=noise1(k*0.25f,sd+11);
     spr.shadeRing(120,120,rOut+3,rIn-3,[&](uint16_t* p,int x,int y,float dx,float dy,float d){
       float t=fastAtan2Deg(dy,dx)-a0; while(t<0) t+=360;
-      float ri=rIn+1.8f*noise1(t*0.06f,sd), ro=rOut+2.2f*noise1(t*0.05f,sd+7);
-      float ts=1.0f+1.0f*noise1(d*0.25f,sd+5), te=sweep+2.5f*noise1(d*0.25f,sd+3);
+      float ri=lut(WA_RI,t*0.5f,182), ro=lut(WA_RO,t*0.5f,182);
+      if(d<ri-1.2f||d>ro+1.2f) return;                                   // radially outside: done
+      float di=(d-d0)*2.0f;
+      float ts=lut(WA_TS,di,132), te=lut(WA_TE,di,132);
       float er=min(d-ri,ro-d), ea=min(t-ts,te-t)*d*0.01745f, e=min(er,ea);
       if(e<-1) return;
       float cov=clamp01(e+0.5f);
-      float a=0.40f+0.12f*(hashf(x,y,sd)-0.5f)+(e<2.4f?0.32f*(1-e/2.4f):0)+0.06f*noise1(t*0.15f+d*0.1f,sd+11);
+      float a=0.40f+0.12f*(grainAt(x,y)*(1.0f/32))+(e<2.4f?0.32f*(1-e*(1.0f/2.4f)):0)+0.06f*lut(WA_N,(t*0.15f+d*0.1f)*4.0f,300);
       Canvas::multiply(p,pig,(int)(cov*a*strength*256));
     });
   }
+  static float WB_E[182];
   static void washBlob(float cx,float cy,float rx,float ry,uint32_t pig,uint32_t sd,float strength=1){
+    for(int k=0;k<182;k++) WB_E[k]=1.0f+0.08f*noise1((k*2.0f-180.0f)*0.05f,sd);
+    const float irx=1.0f/rx, iry=1.0f/ry;
     spr.shadeRect((int)(cx-rx-4),(int)(cy-ry-4),(int)(2*rx+9),(int)(2*ry+9),[&](uint16_t* p,int x,int y){
-      float dx=(x-cx)/rx, dy=(y-cy)/ry, d=sqrtf(dx*dx+dy*dy);
-      float a=fastAtan2Deg(dy,dx), edge=1.0f+0.08f*noise1(a*0.05f,sd);
+      float dx=(x-cx)*irx, dy=(y-cy)*iry, d2=dx*dx+dy*dy;
+      if(d2>1.25f*1.25f) return;                                         // well outside the blob
+      float d=fsqrt(d2);
+      float a=fastAtan2Deg(dy,dx), edge=lut(WB_E,(a+180.0f)*0.5f,182);
       float e=(edge-d)*min(rx,ry); if(e<-1) return;
-      float al=0.38f+0.1f*(hashf(x,y,sd)-0.5f)+(e<2.2f?0.3f*(1-e/2.2f):0);
+      float al=0.38f+0.1f*(grainAt(x,y)*(1.0f/32))+(e<2.2f?0.3f*(1-e*(1.0f/2.2f)):0);
       Canvas::multiply(p,pig,(int)(clamp01(e+0.5f)*al*strength*256));
     });
   }
@@ -249,9 +264,10 @@ namespace sketch {
     if(g.heroDegree&&g.valid){ float w=textW(h,sc); inkCircle(114+w/2+7,112-3.5f*sc+5,4,1.6f,hc,s0+91,30); }
     if(g.unit&&g.unit[0]) textAt(g.unit,120,150,&fonts::FreeSerifItalic9pt7b,PENCIL);
     if(g.sub.length()){
-      float w=textW(g.sub,2.3f);
+      float ss=2.3f, w=textW(g.sub,ss);
+      if(w>96){ ss*=96/w; w=96; }                       // keep it inside the dial numbers
       if(g.subTone!=T_NORM) washBlob(120,177,w/2+12,11,pigment(toneC(g.subTone)),s0+93,0.8f);
-      hand(g.sub,120,176,2.3f,INK,1,1.1f,s0+94);
+      hand(g.sub,120,176,ss,INK,1,1.1f,s0+94);
       inkLine(120-w/2-4,188,120+w/2+6,187,1.0f,PENCIL,s0+95);
     }
     if(g.hint) textAt(g.hint,120,203,&fonts::DejaVu9,PENCIL);
@@ -335,9 +351,10 @@ namespace sketch {
     inkCircle(120,120,112,1.6f,INK,s0+1);
     script("Odometer",120,58,INK,textdatum_t::middle_center,true);
     long tenths=(long)(d.odo_mi*10.0); char b[16]; snprintf(b,sizeof(b),"%06ld%ld",(tenths/10)%1000000,tenths%10);
-    const int cw=22, x0=120-(7*cw)/2;
+    const int cw=22, gap=7, x0=120-(7*cw+gap)/2;              // a decimal point before the red tenths box
     for(int i=0;i<7;i++){
-      int x=x0+i*cw;
+      int x=x0+i*cw+(i==6?gap:0);
+      if(i==6) spr.fillSmoothCircle(x-gap/2-1,116,2,INK);
       if(i==6) washBlob(x+cw/2,102,cw/2,15,pigment(CRIMSON),s0+2,0.9f);
       inkRect(x+1,86,cw-2,32,1.2f,i==6?CRIMSON:INK,s0+10+i*4);
       hand(String(b[i]),x+cw/2,102,3.0f,INK,1,1.4f,s0+50+i);

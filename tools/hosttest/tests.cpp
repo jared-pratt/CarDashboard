@@ -536,10 +536,35 @@ static void contactSheets(const char* dir,bool timing){
   char path[300]; snprintf(path,sizeof(path),"%s/overlays.png",dir); writePNG(path,W2,H2,sheet); (void)names; (void)timing;
 }
 
+// Render cost per screen x style (one display, typical data). Build with -O2 and no sanitizers (PERF=1 run.sh).
+static void perfTable(){
+  CarData d; d.rpm=3450; d.speed_kph=96; d.coolant_c=91; d.load_pct=46; d.throttle=31; d.iat_c=24; d.maf_g_s=12.5f;
+  d.stft=1.6f; d.ltft=4.7f; d.timing=17.5f; d.gear=4; d.obd_ok=true; d.engineOn=true; d.odo_mi=329812.46; d.trip_mi=23.71f;
+  d.avgMPG=33.4f; d.fuelLeft_gal=9.1f; d.range_mi=304; d.supKnown=true; d.usable=0xFFFFFFFF; d.hp=48; d.tq=73;
+  for(int i=0;i<P_COUNT;i++) d.v[i]=10;
+  printf("\n[perf] ms per frame, one display (host CPU; the ESP32 is roughly 15-25x slower)\n%-14s","screen");
+  for(int th=0;th<TH_COUNT;th++) printf(" %9.9s",STYLES[th]->name); printf("\n");
+  double tot[TH_COUNT]={0};
+  for(int id=0;id<S_COUNT;id++){
+    printf("%-14.14s",SCREENS[id].name);
+    for(int th=0;th<TH_COUNT;th++){
+      curDisp=1; curPage=0; curPages=7;
+      for(int w=0;w<2;w++){ frameMs=(g_fakeMillis+=33); d.rpm+=37; spr.frame(SPR[1],[&]{ renderScreen((ScreenId)id,d,*STYLES[th],th==TH_RETRO); }); }
+      auto t0=std::chrono::steady_clock::now(); const int N=12;
+      for(int k=0;k<N;k++){ frameMs=(g_fakeMillis+=33); d.rpm+=37; d.speed_kph+=0.3f; spr.frame(SPR[1],[&]{ renderScreen((ScreenId)id,d,*STYLES[th],th==TH_RETRO); }); }
+      double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count()/N;
+      tot[th]+=ms; printf(" %9.2f",ms);
+    }
+    printf("\n");
+  }
+  printf("%-14s","AVERAGE"); for(int th=0;th<TH_COUNT;th++) printf(" %9.2f",tot[th]/S_COUNT); printf("\n");
+}
+
 int main(int argc,char** argv){
   for(int i=0;i<64;i++) g_pin[i]=1;
   g_elm=&car;
   setup();                       // real boot path: panels, NVS load, boot animation
+  if(argc>1&&!strcmp(argv[1],"--perf")){ perfTable(); return 0; }
   testNvsMigration();
   testParse();
   testFastPolling();

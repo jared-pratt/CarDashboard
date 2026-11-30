@@ -58,7 +58,7 @@ namespace glass {
     spr.shadeRect(cx-w/2-1,cy-h/2-1,w+3,h+3,[&](uint16_t* p,int x,int y){
       float px=x-cx, py=y-cy, qx=fabsf(px)-hx, qy=fabsf(py)-hy;
       if(qx<0) qx=0; if(qy<0) qy=0;
-      float d=sqrtf(qx*qx+qy*qy), sd=d-r;
+      float d=fsqrt(qx*qx+qy*qy), sd=d-r;
       float cov=clamp01(0.5f-sd); if(cov<=0) return;
       Canvas::blend(p,tint,(int)(cov*alpha));
       float e=clamp01(1.0f-fabsf(sd+0.8f)/1.3f);
@@ -85,7 +85,7 @@ namespace glass {
     float sd(float dx,float dy,float d,float t) const {
       if(t<=sweep) return fabsf(d-rm)-hw;
       float e0=(dx-c0x)*(dx-c0x)+(dy-c0y)*(dy-c0y), e1=(dx-c1x)*(dx-c1x)+(dy-c1y)*(dy-c1y);
-      return sqrtf(e0<e1?e0:e1)-hw;
+      return fsqrt(e0<e1?e0:e1)-hw;
     }
   };
 

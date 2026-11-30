@@ -6,6 +6,7 @@
 #include <BLEScan.h>
 #include <BLERemoteService.h>
 #include <BLERemoteCharacteristic.h>
+#include <esp_gap_ble_api.h>
 #include "config.h"
 
 #define ELM327_BT_NAME    "OBDBLE"
@@ -76,6 +77,10 @@ public:
     if(_bleStarted) return;
     Serial.printf("Heap before BLE: %u\n",(unsigned)ESP.getFreeHeap());
     BLEDevice::init("CarCoach"); _bleStarted=true;
+    BLEDevice::setCustomGapHandler([](esp_gap_ble_cb_event_t ev,esp_ble_gap_cb_param_t* prm){
+      if(ev==ESP_GAP_BLE_UPDATE_CONN_PARAMS_EVT)
+        Serial.printf("BLE connection interval now %.1f ms (status %d)\n",prm->update_conn_params.conn_int*1.25f,prm->update_conn_params.status);
+    });
     Serial.printf("Heap after BLE:  %u\n",(unsigned)ESP.getFreeHeap());
   }
   bool begin(){
@@ -128,9 +133,13 @@ public:
   bool read(Pid p){
     tried[p]=millis();
     float v; uint32_t r;
-    if(_readPID(PID_CODE[p],v,r)){ val[p]=v; raw[p]=r; at[p]=millis(); fails[p]=0; lastOk=at[p]; link=LINK_OK; return true; }
+    if(_readPID(PID_CODE[p],v,r)){
+      uint32_t t=millis();
+      if(p==P_RPM&&at[p]&&t-at[p]<5000){ statRpmN++; statRpmMs+=t-at[p]; }
+      val[p]=v; raw[p]=r; at[p]=t; fails[p]=0; lastOk=at[p]; link=LINK_OK; return true;
+    }
     bool carTalking=lastOk&&millis()-lastOk<3000;
-    if(carTalking&&fails[p]<255) fails[p]++;
+    if(carTalking){ statFail++; if(fails[p]<255) fails[p]++; }
     return false;
   }
 
@@ -162,9 +171,15 @@ public:
     return got;
   }
 
+  // request timing (reset by logStatus)
+  uint32_t statReq=0, statReqMs=0, statReqMax=0, statRpmN=0, statRpmMs=0, statT0=0, statFail=0;
   // One-line health report (printed every 10 s by obdTask)
   void logStatus(){
     static const char* L[]={"scanning","init","ok","car silent","resetting"};
+    uint32_t span=millis()-statT0; statT0=millis();
+    if(statReq&&span) Serial.printf("[obd] %.1f requests/s, %lu ms each (max %lu) | RPM refreshed every %lu ms | %lu failed reads\n",
+      statReq*1000.0f/span,(unsigned long)(statReqMs/statReq),(unsigned long)statReqMax,(unsigned long)(statRpmN?statRpmMs/statRpmN:0),(unsigned long)statFail);
+    statReq=statReqMs=statReqMax=statRpmN=statRpmMs=statFail=0;
     Serial.printf("[obd] link %s | fast: suffix %s multi %s | pids %s | no-prompt %u | resets %u | rpm %s (age %lu ms) | last reply: '%s'\n",
       L[link<5?link:0],suffix?"on":"off",multi?"on":"off",supKnown?"known":"unknown",noPrompt,recoveries,
       isnan(val[P_RPM])?"--":String((int)val[P_RPM]).c_str(),at[P_RPM]?(unsigned long)(millis()-at[P_RPM]):0UL,_lastReply.c_str());
@@ -358,6 +373,11 @@ private:
     _writeChar=_notifyChar=ch;
     Serial.println("Using FFF1 for write + notify.");
     _notifyChar->registerForNotify(notifyCallback);
+    // Ask the adapter for the shortest BLE connection interval (7.5-15 ms): every request and every
+    // reply waits for the next connection event, so this cuts dead time off each one.
+    { esp_ble_conn_update_params_t cp={}; BLEAddress a(_addr.c_str()); memcpy(cp.bda,*a.getNative(),6);
+      cp.min_int=6; cp.max_int=12; cp.latency=0; cp.timeout=400;
+      esp_err_t e=esp_ble_gap_update_conn_params(&cp); Serial.printf("BLE fast connection interval: %s\n",e==ESP_OK?"requested":"refused"); }
     delay(300);return true;
   }
 
@@ -379,6 +399,11 @@ private:
     _warmup=_rxTake();
     _rxClear();
     Serial.println("Protocol detection done.");
+    // Reply timeout: the default 200 ms is spent after EVERY reply when the adapter ignores the
+    // "1 reply" hint. K-line/CAN ECUs answer within 50 ms, so ~100 ms is safe and halves each request.
+    { String a=_cmd("ATAT1\r",500); String b=_cmd("ATST" ELM_TIMEOUT "\r",500);
+      String p=_cmd("ATDPN\r",500); Serial.printf("Reply timeout ATST%s: %s | protocol %s\n",ELM_TIMEOUT,b.c_str(),p.c_str()); }
+
     return true;
   }
 
@@ -423,6 +448,7 @@ private:
 
   String _cmd(const char* txt,uint32_t timeout_ms,bool keepLines=false){
     if(!_client||!_client->isConnected()||!_writeChar){connected=false;return "";}
+    uint32_t t0=millis();
     _rxClear();
     OBD_LOG("CMD: %s",txt);
     _writeChar->writeValue((uint8_t*)txt,strlen(txt),false);
@@ -438,6 +464,7 @@ private:
     if(!keepLines){ r.replace("\r",""); r.replace("\n",""); }
     r.replace(">",""); r.trim();
     OBD_LOG("RESP: %s\n",r.c_str());
+    uint32_t dt=millis()-t0; statReq++; statReqMs+=dt; if(dt>statReqMax) statReqMax=dt;
     return r;
   }
 

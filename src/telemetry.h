@@ -83,16 +83,24 @@ struct Odometer {
     p.end(); lastSaved=total;
   }
   void save(){ Preferences p; p.begin("carcoach",false); p.putDouble("odo_d",total); p.end(); lastSaved=total; }
-  void breakChain(){ lastMs=0; }
+  // One sample is held back so a lone glitch can be thrown out: a non-zero speed with zero on both sides,
+  // or a jump that would need more than 1.2 g (impossible for this car), is treated as a bad reading.
+  uint32_t pendMs=0; float pendKph=0;
+  void breakChain(){ lastMs=0; pendMs=0; }
   // returns miles added by this sample
   double sample(float kph,uint32_t ms){
-    if(ms==lastMs) return 0;
+    if(ms==pendMs||ms==lastMs) return 0;
+    if(!pendMs){ pendMs=ms; pendKph=kph; return 0; }
+    // judge the held-back sample now that we know what came after it
+    float k=pendKph;
+    if(k>0&&lastKph<=0&&kph<=0) k=0;                                        // lone spike
+    if(lastMs&&pendMs>lastMs){ float g=fabsf(k-lastKph)/3.6f/((pendMs-lastMs)/1000.0f)/9.81f; if(g>1.2f) k=lastKph; }
     double mi=0;
-    if(lastMs&&(int32_t)(ms-lastMs)>0&&(ms-lastMs)<=ODO_MAX_GAP_MS){
-      mi=0.5*(lastKph+kph)*0.621371192*ODO_CORRECTION*(ms-lastMs)/3600000.0;
+    if(lastMs&&(int32_t)(pendMs-lastMs)>0&&(pendMs-lastMs)<=ODO_MAX_GAP_MS){
+      mi=0.5*(lastKph+k)*0.621371192*ODO_CORRECTION*(pendMs-lastMs)/3600000.0;
       if(mi>0) total+=mi; else mi=0;
     }
-    lastMs=ms; lastKph=kph;
+    lastMs=pendMs; lastKph=k; pendMs=ms; pendKph=kph;
     double unsaved=total-lastSaved;
     if(unsaved>=0.1||(kph<1.0f&&unsaved>=0.005)) save();
     return mi;
@@ -253,7 +261,7 @@ public:
     // fuel from airflow + trims
     uint32_t mms=at[P_MAF];
     if(mms&&mms!=lastMafMs){
-      if(lastMafMs&&mms-lastMafMs<2000&&d.maf_g_s>0.1f){
+      if(lastMafMs&&mms-lastMafMs<5000&&d.maf_g_s>0.1f){
         float trim=constrain(1.0f+(d.ltft+d.stft)/100.0f,0.5f,2.0f);
         double gal=(double)d.maf_g_s*trim*((mms-lastMafMs)/1000.0)*GAL_PER_G_AIR;
         fuelGal+=gal; tripFuel+=gal; avgFuel+=gal;

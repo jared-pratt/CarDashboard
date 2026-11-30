@@ -86,7 +86,12 @@ template<class F> static void bgGridCompute(F&& fn){
   }
 }
 // grain: per-pixel noise amplitude (0 = none) for paper textures
+static int8_t g_grain[256]; static bool g_grainInit=false;
+static inline void grainInit(){ if(!g_grainInit){ for(int i=0;i<256;i++) g_grain[i]=(int8_t)((int)(hash2(i&15,i>>4)&31)-16); g_grainInit=true; } }
+static inline int grainAt(int x,int y){ return g_grain[((y&15)<<4)|(x&15)]; }     // -16..15, a 16x16 random tile
 static void bgGridDraw(int grain=0){
+  uint32_t t0_=micros();
+  grainInit();
   for(int y=spr.oy;y<spr.oy+Canvas::BAND;y++){
     uint16_t* r=spr.row(y);
     float dyc=y-119.5f, hc=14400.0f-dyc*dyc; if(hc<=0) continue;
@@ -100,11 +105,12 @@ static void bgGridDraw(int grain=0){
         c1[k]=g_grid[gy][j+1][k]*(8-fy)+g_grid[gy+1][j+1][k]*fy;
       }
       for(int i=0;i<8;i++){
-        int x=xs+i, n=grain?((int)(hash2(x,y)&31)-16)*grain/16:0;
+        int x=xs+i, n=grain?g_grain[((y&15)<<4)|(x&15)]*grain/16:0;
         r[x]=Canvas::packDither(((c0[0]*(8-i)+c1[0]*i)>>6)+n,((c0[1]*(8-i)+c1[1]*i)>>6)+n,((c0[2]*(8-i)+c1[2]*i)>>6)+n,x,y);
       }
     }
   }
+  spr.tGrid+=micros()-t0_;
 }
 
 static void degreeRing(int x,int y,float r,uint32_t col){
@@ -155,7 +161,7 @@ struct ArcSDF {
   float sd(float dx,float dy,float d,float t) const {
     if(t<=sweep) return fabsf(d-rm)-hw;
     float e0=(dx-c0x)*(dx-c0x)+(dy-c0y)*(dy-c0y), e1=(dx-c1x)*(dx-c1x)+(dy-c1y)*(dy-c1y);
-    return sqrtf(e0<e1?e0:e1)-hw;
+    return fsqrt(e0<e1?e0:e1)-hw;
   }
 };
 static void aaArc(float rm,float hw,float a0,float sweep,uint32_t col,int alpha=256){

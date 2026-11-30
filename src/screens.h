@@ -88,7 +88,10 @@ static bool buildScreen(ScreenId id,const CarData& d,GaugeSpec& g,InfoSpec& s){
       g.val=d.rpm; g.mx=7000; g.ticks=7; g.tickDiv=1000; g.minorPer=4;
       g.warnFrac=SHIFT_LIGHT_RPM?SHIFT_LIGHT_RPM/7000.0f:2; g.dangerFrac=REDLINE_RPM/7000.0f;
       stops(g,TEAL,INDIGO,PINK); mood(g,BLUE,PURPLE);
-      g.title="RPM"; g.nice="Engine speed"; g.hero=String((int)d.rpm);
+      // The number shows the nearest 10 rpm and ignores idle wobble under ~10 rpm (no lag: a real change
+      // passes the dead-band at once). The arc still follows the live value.
+      { static int shown=0; int r=(int)d.rpm; if(abs(r-shown)>=10||r<100) shown=(r+5)/10*10;
+        g.title="RPM"; g.nice="Engine speed"; g.hero=String(shown); }
       if(ECO_UPSHIFT_RPM&&d.gear>=1&&d.gear<NUM_GEARS&&d.rpm>ECO_UPSHIFT_RPM&&d.load_pct<60&&mph>10){
         g.sub="Shift up"; g.subTone=T_WARN;
       } else g.sub=d.gear>0?String(String("Gear ")+d.gear):String("Neutral");

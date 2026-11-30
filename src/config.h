@@ -41,6 +41,10 @@
 // Auto-detected polling speed-ups (response-count suffix, multi-PID requests).
 // Set 0 if your adapter misbehaves with them.
 #define OBD_FAST_MODES 1
+// ELM327 reply timeout (ATST, hex, ×4 ms). Default 32 = 200 ms is waited out after every reply on
+// adapters that ignore the "1 reply" hint. 19 = 100 ms; your ECU answers within 50 ms.
+#define ELM_TIMEOUT "19"
+#define BENCH_AT_BOOT 0   // 1 = print per-operation cycle counts at boot (diagnostics)
 
 // ── 2006 Toyota Corolla CE — C60 MT ──────────────────────────────────
 // Speed correction: OBD speed under-reads with larger tires.

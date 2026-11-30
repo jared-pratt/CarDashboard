@@ -1,3 +1,4 @@
+#include "esp_gap_ble_api.h"
 #pragma once
 #include "Arduino.h"
 // Fake BLE + ELM327: writes go to g_elm->respond(); replies come back through the notify callback.
@@ -8,7 +9,8 @@ struct FakeElmIface {
 };
 extern FakeElmIface* g_elm;
 struct BLEUUID { BLEUUID(const char*){} };
-struct BLEAddress { std::string a; BLEAddress(const char* s=""):a(s){} std::string toString() const { return a; } };
+struct BLEAddress { std::string a; uint8_t nat[6]={0}; BLEAddress(const char* s=""):a(s){} std::string toString() const { return a; }
+  uint8_t (*getNative())[6] { return &nat; } };
 class BLERemoteCharacteristic;
 typedef void (*notify_cb)(BLERemoteCharacteristic*,uint8_t*,size_t,bool);
 class BLERemoteCharacteristic {
@@ -51,6 +53,7 @@ public:
 class BLEDevice {
 public:
   static void init(const char*){}
+  template<class F> static void setCustomGapHandler(F){}
   static BLEScan* getScan(){ static BLEScan s; return &s; }
   static BLEClient* createClient(){ if(g_elm) g_elm->clientsCreated++; return new BLEClient(); }
 };
