@@ -31,4 +31,5 @@ static const float GEAR_RATIOS[] = { 12.48f, 7.50f, 5.16f, 3.82f, 3.21f };
 // Multiplier on the OBD speed when counting miles. The car reports whole km/h (fraction dropped),
 // so 1.0 read ~1% low: 15.2 mi counted vs 15.4 on the dash (Nov 2026). Re-check over a long trip:
 // new = old × (car's trip meter miles / CarCoach miles over the same drive).
-#define ODO_CORRECTION        1.010
+// 1.010 then read slightly ahead of the dash (Dec 2026): halved to 1.005.
+#define ODO_CORRECTION        1.005
