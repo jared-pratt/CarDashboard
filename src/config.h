@@ -69,10 +69,11 @@ static const float GEAR_RATIOS[] = { 12.48f, 7.50f, 5.16f, 3.82f, 3.21f };
 // ── Odometer ─────────────────────────────────────────────────────────
 // To re-sync with the dash: set this to what the car's odometer reads and
 // re-flash. A changed value is detected at boot and replaces the stored total.
-#define STARTING_ODOMETER  342780.0
-// 1.0 = count like the car's own odometer (same speed sensor).
-// SPEED_CORRECTION = count true (GPS) miles instead.
-#define ODO_CORRECTION     1.0
+#define STARTING_ODOMETER  342812.6
+// Multiplier on the OBD speed when counting miles. The car reports whole km/h (fraction dropped),
+// so 1.0 read ~1% low: 15.2 mi counted vs 15.4 on the dash (Nov 2026). Re-check over a long trip:
+// new = old × (car's trip meter miles / CarCoach miles over the same drive).
+#define ODO_CORRECTION     1.010
 // Gaps between speed samples longer than this (BLE dropout) aren't counted
 #define ODO_MAX_GAP_MS     5000
 

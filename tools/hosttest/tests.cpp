@@ -353,10 +353,10 @@ static void testDrive(){
     if(tel.d.launch==L_DONE&&!sawLaunch){ sawLaunch=true; best60=tel.d.t60; }
     if(s.gear>0&&fabs(s.lastA)<0.01&&s.steady>300){ gearSamples++; if(tel.d.gear!=s.gear) gearWrong++; }
   }
-  double odoMi=tel.odo.total-odo0;
+  double odoMi=(tel.odo.total-odo0)/ODO_CORRECTION;   // ODO_CORRECTION calibrates the real car's speed rounding
   printf("  true %.3f mi, odometer %.3f mi (%.3f%%), trip %.3f\n",s.trueMi,odoMi,100*(odoMi-s.trueMi)/s.trueMi,tel.d.trip_mi);
   CHECK(fabs(odoMi-s.trueMi)/s.trueMi<0.004,"odometer within 0.4%% of true distance");
-  CHECK(NEAR(tel.d.trip_mi,odoMi,0.01),"trip matches odometer delta");
+  CHECK(NEAR(tel.d.trip_mi,odoMi*ODO_CORRECTION,0.01),"trip matches odometer delta");
   printf("  fuel true %.4f gal, counted %.4f gal\n",s.fuelGal,tel.d.fuel_gal);
   CHECK(fabs(tel.d.fuel_gal-s.fuelGal)/s.fuelGal<0.03,"fuel within 3%%");
   double theory=26.8224/(0.35*9.81)/SPEED_CORRECTION;
@@ -403,7 +403,7 @@ static void shortDrive(uint32_t startMs,double secs,double& trueMi,double& odoMi
   Sim s; double t=0; double o0=tel.odo.total; t60=0;
   while(t<secs){ uint32_t b=millis(); obdStep(); double dt=(uint32_t)(millis()-b)/1000.0; for(double k=0;k<dt;k+=0.01) carPhysics(s,t+k,min(0.01,dt-k)); t+=dt;
     if(tel.d.launch==L_DONE&&!t60) t60=tel.d.t60; }
-  trueMi=s.trueMi; odoMi=tel.odo.total-o0; fuelTrue=s.fuelGal;
+  trueMi=s.trueMi; odoMi=(tel.odo.total-o0)/ODO_CORRECTION; fuelTrue=s.fuelGal;
 }
 static void testUptime(){
   puts("[time] 20 days of uptime, and the 49.7-day millis() wraparound mid-drive");
@@ -463,7 +463,7 @@ static void testNvsMigration(){
   // precision: 100 miles in 250 ms samples
   Odometer o3; o3.total=STARTING_ODOMETER; uint32_t t=1000;
   for(int i=0;i<(int)(100.0/(96.56064*0.621371192/3600.0/4.0));i++){ o3.sample(96.56064f,t); t+=250; }
-  CHECK(NEAR(o3.total-STARTING_ODOMETER,100.0,0.01),"100.00 mi counted as %.4f (old float code lost 6%%)",o3.total-STARTING_ODOMETER);
+  CHECK(NEAR((o3.total-STARTING_ODOMETER)/ODO_CORRECTION,100.0,0.01),"100.00 mi counted as %.4f (old float code lost 6%%)",o3.total-STARTING_ODOMETER);
   Odometer o4; o4.total=STARTING_ODOMETER; o4.sample(100,1000); o4.sample(100,9000);
   CHECK(o4.total==STARTING_ODOMETER,"8 s gap not bridged with stale speed");
 }
