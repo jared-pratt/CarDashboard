@@ -160,7 +160,7 @@ static void testFastPolling(){
 static void testGears(){
   puts("[gear] detection with a car whose real ratios differ from config (incl. 5th), skip shifts, learning");
   GearDetector gd;
-  float truth[NUM_GEARS]; for(int g=0;g<NUM_GEARS;g++) truth[g]=GearDetector::nominal(g)*(g>=3?0.89f:0.93f);
+  float truth[NUM_GEARS]; for(int g=0;g<NUM_GEARS;g++) truth[g]=GearDetector::nominal(g)*(g>=3?0.93f:0.95f);
   uint32_t t=1000; int g=0;
   auto drive=[&](int gear,float kph0,float kph1,float secs){
     int detectedAt=-1; int n=(int)(secs/0.2f);
@@ -182,6 +182,34 @@ static void testGears(){
   CHECK(g==0,"neutral after 1.5 s with clutch in / coasting");
   printf("  learned 5th %.2f (truth %.2f, config %.2f)\n",gd.learned[4],truth[4],GearDetector::nominal(4));
   CHECK(fabs(gd.learned[4]-truth[4])<fabs(GearDetector::nominal(4)-truth[4])*0.5,"5th-gear ratio learned from cruising");
+}
+static void testGearsCorolla(){
+  puts("[gear] Corolla C59 table: stale learned ratios reset, long 4th/5th cruises, bumps don't drop to neutral");
+  { Preferences p; p.begin("carcoach",false);                  // what the old (C60 × 4.312) table had learned
+    const float old[5]={15.26f,8.25f,5.65f,4.43f,3.54f};
+    for(int g=0;g<5;g++){ char k[8]; snprintf(k,sizeof(k),"gear%d",g); p.putFloat(k,old[g]*(1000.0f/60.0f/WHEEL_CIRC_M)*(g==4?1.10f:1.0f)); }
+    p.end(); }
+  GearDetector gd; gd.load();
+  bool reset=true; for(int g=0;g<NUM_GEARS;g++) reset&=fabsf(gd.learned[g]-GearDetector::nominal(g))<1e-3f;
+  CHECK(reset,"learned ratios from the old gear table discarded");
+  GearDetector g2; g2.load(); g2.learned[4]*=1.03f; g2.save(); GearDetector g3; g3.load();
+  CHECK(fabsf(g3.learned[4]-g2.learned[4])<1e-3f,"ratios learned for the current table are kept across restarts");
+  // real car = C59 × 3.941 on 215/45R17, raw OBD speed; rpm noise ±1%, occasional bump (±4% for one sample)
+  uint32_t t=1000; int wrong=0, neutral=0, n=0;
+  auto cruise=[&](int gear,float mph,float secs){
+    for(int i=0;i<(int)(secs/0.25f);i++){
+      float kph=mph/0.621371f/SPEED_CORRECTION+0.6f*sinf(i*0.07f);
+      float rpm=kph*GearDetector::nominal(gear-1)*(1+0.01f*sinf(i*1.7f))*(i%23==0?1.04f:1.0f);
+      int g=gd.update(rpm,roundf(kph),t); t+=250;
+      if(i>8){ n++; if(g==0) neutral++; else if(g!=gear) wrong++; }
+    }
+  };
+  cruise(3,30,20); cruise(4,40,120); cruise(4,55,120); cruise(5,62,300); cruise(5,75,300); cruise(4,50,60); cruise(5,65,60);
+  printf("  %d samples: %d wrong gear, %d neutral; learned 4th %.1f 5th %.1f rpm/kph (table %.1f %.1f)\n",n,wrong,neutral,
+         gd.learned[3],gd.learned[4],GearDetector::nominal(3),GearDetector::nominal(4));
+  CHECK(wrong==0&&neutral==0,"4th and 5th shown the whole time");
+  float rpm60=60/0.621371f/SPEED_CORRECTION*GearDetector::nominal(4), rpm70=70/0.621371f/SPEED_CORRECTION*GearDetector::nominal(4);
+  printf("  5th: %.0f rpm at 60 mph, %.0f at 70\n",rpm60,rpm70);
 }
 static void testCoolant(){
   puts("[coolant] strict parsing, glitch rejection, sustained overheat");
@@ -304,7 +332,7 @@ static void carPhysics(Sim& s,double t,double dt){
   s.trueMi+=s.v*dt/1609.344;
   float kph=s.v*3.6f;
   int g=kph<5?0:kph<20?1:kph<40?2:kph<60?3:kph<85?4:5; s.gear=g;
-  float rpm=g?kph*GEAR_RATIOS[g-1]*(1000.0f/60.0f/WHEEL_CIRC_M):800;
+  float rpm=g?kph*GearDetector::nominal(g-1):800;
   car.kph=kph; car.rpm=max(800.0f,rpm); car.load=a>0?75:a<0?12:35;
   car.maf=a<0?1.2f:2.0f+car.rpm*0.004f*(0.3f+car.load/100.0f);
   s.fuelGal+=car.maf*(1+(car.ltft+car.stft)/100.0)*dt*GAL_PER_G_AIR;
@@ -569,6 +597,7 @@ int main(int argc,char** argv){
   testParse();
   testFastPolling();
   testGears();
+  testGearsCorolla();
   testCoolant();
   testAdapterQuirks();
   testDTC();

@@ -119,23 +119,30 @@ public:
   float learned[NUM_GEARS];
   int gear=0;
   GearDetector(){ for(int g=0;g<NUM_GEARS;g++) learned[g]=nominal(g); }
-  static float nominal(int g){ return GEAR_RATIOS[g]*(1000.0f/60.0f/WHEEL_CIRC_M); }
+  // rpm per RAW OBD kph (the detector is fed uncorrected speed, which reads SPEED_CORRECTION low)
+  static float nominal(int g){ return GEAR_RATIOS[g]*(1000.0f/60.0f/WHEEL_CIRC_M)*SPEED_CORRECTION; }
+  static float signature(){ float s=0; for(int g=0;g<NUM_GEARS;g++) s+=nominal(g)*(g+1); return s; }
   void load(){
     Preferences p; p.begin("carcoach",true);
+    // ratios learned for a different GEAR_RATIOS / tire table are thrown away
+    float sig=p.getFloat("gearsig",NAN); bool same=!isnan(sig)&&fabsf(sig-signature())<0.01f;
     for(int g=0;g<NUM_GEARS;g++){
       char k[8]; snprintf(k,sizeof(k),"gear%d",g);
-      float v=p.getFloat(k,NAN);
-      learned[g]=(!isnan(v)&&v>nominal(g)*0.8f&&v<nominal(g)*1.2f)?v:nominal(g);
+      float v=same?p.getFloat(k,NAN):NAN;
+      learned[g]=(!isnan(v)&&v>nominal(g)*(1-LEARN_RANGE)&&v<nominal(g)*(1+LEARN_RANGE))?v:nominal(g);
     }
     p.end();
+    if(!same){ Serial.println("Gear table changed: learned ratios reset"); save(); }
   }
   void save(){
     Preferences p; p.begin("carcoach",false);
     for(int g=0;g<NUM_GEARS;g++){ char k[8]; snprintf(k,sizeof(k),"gear%d",g); p.putFloat(k,learned[g]); }
+    p.putFloat("gearsig",signature());
     p.end(); dirty=false;
     Serial.printf("Learned gear ratios (rpm/kph): %.1f %.1f %.1f %.1f %.1f\n",learned[0],learned[1],learned[2],learned[3],NUM_GEARS>4?learned[4]:0);
   }
   bool dirty=false;
+  static constexpr float LEARN_RANGE=0.10f;      // learned ratios stay within ±10% of the table
   // Call once per new speed sample
   int update(float rpm,float kph,uint32_t ms){
     if(isnan(rpm)||isnan(kph)) return gear;
@@ -154,11 +161,12 @@ public:
       if(candN>=2||cand==gear){ gear=cand; lastMatch=ms; }
       if(gear==cand&&candN>=4){                  // steady cruise: learn the real ratio
         float& L=learned[best]; L+=(r-L)*0.02f;
-        float n=nominal(best); L=constrain(L,n*0.85f,n*1.15f);
-        if(best>0&&L>learned[best-1]*0.95f) L=learned[best-1]*0.95f;
-        if(best+1<NUM_GEARS&&L<learned[best+1]*1.05f) L=learned[best+1]*1.05f;
+        float n=nominal(best); L=constrain(L,n*(1-LEARN_RANGE),n*(1+LEARN_RANGE));
+        if(best>0&&L>learned[best-1]*0.90f) L=learned[best-1]*0.90f;   // keep gears apart
+        if(best+1<NUM_GEARS&&L<learned[best+1]*1.10f) L=learned[best+1]*1.10f;
         dirty=true;
       }
+    } else if(ok&&best+1==gear){ lastMatch=ms;    // still in the current gear's window (bumps, gentle throttle)
     } else if(!ok){ candN=0; }
     if(gear&&ms-lastMatch>1500) gear=0;          // clutch in / coasting in neutral
     return gear;

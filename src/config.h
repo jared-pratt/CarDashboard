@@ -46,7 +46,7 @@
 #define ELM_TIMEOUT "19"
 #define BENCH_AT_BOOT 0   // 1 = print per-operation cycle counts at boot (diagnostics)
 
-// ── 2006 Toyota Corolla CE — C60 MT ──────────────────────────────────
+// ── 2006 Toyota Corolla CE — C59 5-speed MT ──────────────────────────────────
 // Speed correction: OBD speed under-reads with larger tires.
 // Formula to adjust: new = old * (GPS_speed / displayed_speed)
 #define SPEED_CORRECTION  1.016f
@@ -54,8 +54,11 @@
 // Wheel circumference for 215/45/R17 (meters) — used in RPM-based gear detection
 #define WHEEL_CIRC_M  1.9639f
 
-// Overall gear ratios (transmission × final drive 4.312) for C60 5-speed
-static const float GEAR_RATIOS[] = { 15.26f, 8.25f, 5.65f, 4.43f, 3.54f };
+// Overall gear ratios for the Corolla's C59 5-speed: 3.166 / 1.904 / 1.310 / 0.969 / 0.815 × final
+// drive 3.941 (≈ 3000 rpm at 70 mph in 5th). The old table (C60 numbers × 4.312) put real 4th in
+// 5th's window and real 5th outside every window, so 4th never showed and 5th read as neutral.
+// Changing this table discards the ratios the firmware learned and saved for the old one.
+static const float GEAR_RATIOS[] = { 12.48f, 7.50f, 5.16f, 3.82f, 3.21f };
 #define NUM_GEARS  5
 
 #define ENGINE_DISPLACEMENT_L  1.794f   // 1ZZ-FE
