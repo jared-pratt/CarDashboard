@@ -124,8 +124,8 @@ namespace hud {
     brackets(120-w/2,96,w,48,G2,9);
     glowStr(s,120,121,f,G);
     trackedText("RPMx100",200,62,&fonts::Font0,G3,0);
-    char gb[16]; snprintf(gb,sizeof(gb),d.gear>0?"GEAR %d":"NEUTRAL",d.gear);
-    glowStr(gb,120,166,&fonts::DejaVu12,AMB);
+    if(TRANSMISSION_MANUAL){ char gb[16]; snprintf(gb,sizeof(gb),d.gear>0?"GEAR %d":"NEUTRAL",d.gear);
+      glowStr(gb,120,166,&fonts::DejaVu12,AMB); }
     // horizon ladder hint
     line(70,186,104,186,G3); line(136,186,170,186,G3);
     pageDots();

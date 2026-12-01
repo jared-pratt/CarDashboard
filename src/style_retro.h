@@ -120,8 +120,8 @@ static void renderRPM(const CarData& d){
   drawDialLabels(120,120,74,0,7,7,"k",C(255,255,255));
   glowText(String((int)d.rpm),120,100,3,C(230,40,0),C(70,10,0));
   glowText("RPM",120,130,1,C(200,40,0),C(60,0,0));
-  String gs=d.gear>0?"GEAR "+String(d.gear):"GEAR N";
-  glowText(gs,120,155,2,C(255,140,0),C(80,30,0));
+  if(TRANSMISSION_MANUAL){ String gs=d.gear>0?"GEAR "+String(d.gear):"GEAR N";
+    glowText(gs,120,155,2,C(255,140,0),C(80,30,0)); }
   spr.setTextDatum(textdatum_t::middle_center);spr.setTextSize(1);spr.setTextColor(C(100,60,60));
   spr.drawString("LOAD",120,178);
   spr.fillRoundRect(80,184,80,6,3,C(20,20,35));

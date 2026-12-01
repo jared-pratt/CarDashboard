@@ -50,6 +50,7 @@ static const DisplayList DISPLAYS[3]={
 
 static bool screenAvailable(ScreenId id,const CarData& d){
   if(id>=S_COUNT) return false;
+  if(id==S_SHIFT&&!TRANSMISSION_MANUAL) return false;   // no gear to show on an automatic
   uint32_t req=SCREENS[id].requireAny;
   if(!req||!d.supKnown) return true;
   return (d.usable&req)!=0;
@@ -94,7 +95,7 @@ static bool buildScreen(ScreenId id,const CarData& d,GaugeSpec& g,InfoSpec& s){
         g.title="RPM"; g.nice="Engine speed"; g.hero=String(shown); }
       if(ECO_UPSHIFT_RPM&&d.gear>=1&&d.gear<NUM_GEARS&&d.rpm>ECO_UPSHIFT_RPM&&d.load_pct<60&&mph>10){
         g.sub="Shift up"; g.subTone=T_WARN;
-      } else g.sub=d.gear>0?String(String("Gear ")+d.gear):String("Neutral");
+      } else if(TRANSMISSION_MANUAL) g.sub=d.gear>0?String(String("Gear ")+d.gear):String("Neutral");
       if(d.rpm>=REDLINE_RPM) g.heroTone=T_BAD;
       return true;
     case S_MPG:

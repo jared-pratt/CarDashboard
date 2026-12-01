@@ -63,8 +63,9 @@ static String fmtThousands(long v){
   return out;
 }
 static const char* ordinal(int g){
-  static const char* o[]={"Neutral","1st","2nd","3rd","4th","5th"};
-  return (g>=0&&g<=5)?o[g]:"--";
+  static const char* o[]={"Neutral","1st","2nd","3rd","4th","5th","6th"};
+  if(!TRANSMISSION_MANUAL) return "";              // automatics: no gear shown
+  return (g>=0&&g<=6)?o[g]:"--";
 }
 static String fmtF(float v,int dec,const char* suffix=""){
   if(isnan(v)) return String("--");

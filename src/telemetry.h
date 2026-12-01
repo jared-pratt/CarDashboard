@@ -139,7 +139,7 @@ public:
     for(int g=0;g<NUM_GEARS;g++){ char k[8]; snprintf(k,sizeof(k),"gear%d",g); p.putFloat(k,learned[g]); }
     p.putFloat("gearsig",signature());
     p.end(); dirty=false;
-    Serial.printf("Learned gear ratios (rpm/kph): %.1f %.1f %.1f %.1f %.1f\n",learned[0],learned[1],learned[2],learned[3],NUM_GEARS>4?learned[4]:0);
+    Serial.print("Learned gear ratios (rpm/kph):"); for(int g=0;g<NUM_GEARS;g++) Serial.printf(" %.1f",learned[g]); Serial.println();
   }
   bool dirty=false;
   static constexpr float LEARN_RANGE=0.10f;      // learned ratios stay within ±10% of the table
@@ -250,7 +250,7 @@ public:
     // speed-driven stats
     uint32_t sms=at[P_SPEED];
     if(sms&&sms!=lastSpeedMs){
-      d.gear=gears.update(val[P_RPM],kph,sms);
+      if(TRANSMISSION_MANUAL) d.gear=gears.update(val[P_RPM],kph,sms);   // automatics: no gear (torque converter slip)
       double mi=odo.sample(kph,sms);
       d.odo_mi=odo.total; tripMi+=mi; avgDist+=mi;
       float mph=kph*SPEED_CORRECTION*KPH2MPH;
@@ -404,7 +404,7 @@ private:
 
   uint32_t lastGearSave=0;
   void _persist(uint32_t now){
-    if(gears.dirty&&now-lastGearSave>600000){ gears.save(); lastGearSave=now; }
+    if(TRANSMISSION_MANUAL&&gears.dirty&&now-lastGearSave>600000){ gears.save(); lastGearSave=now; }
     if(fabs(fuelGal-lastSavedFuel)>=0.01||(now-lastFuelSaveMs>=30000&&fuelGal!=lastSavedFuel)||
        fabs(avgFuel-lastSavedAvgFuel)>=0.05){
       Preferences p; p.begin("carcoach",false);

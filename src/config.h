@@ -46,47 +46,36 @@
 #define ELM_TIMEOUT "19"
 #define BENCH_AT_BOOT 0   // 1 = print per-operation cycle counts at boot (diagnostics)
 
-// ── 2006 Toyota Corolla CE — C59 5-speed MT ──────────────────────────────────
-// Speed correction: OBD speed under-reads with larger tires.
-// Formula to adjust: new = old * (GPS_speed / displayed_speed)
-#define SPEED_CORRECTION  1.016f
+// ── Your car ─────────────────────────────────────────────────────────
+// Everything specific to one car (gearing, tires, engine, tank, odometer) lives
+// in a profile under src/cars/. Pick one here, or per build environment in
+// platformio.ini with  -DCAR_PROFILE='"cars/generic_manual.h"'.
+// New car: copy cars/generic_manual.h (or generic_automatic.h) and fill it in.
+#ifndef CAR_PROFILE
+#define CAR_PROFILE "cars/corolla_2006_ce_mt.h"
+#endif
+#include CAR_PROFILE
+#ifndef TRANSMISSION_MANUAL
+#error "car profile must define TRANSMISSION_MANUAL (1 = manual, 0 = automatic)"
+#endif
+static_assert(NUM_GEARS>=1&&NUM_GEARS<=6,"NUM_GEARS must be 1-6");
 
-// Wheel circumference for 215/45/R17 (meters) — used in RPM-based gear detection
-#define WHEEL_CIRC_M  1.9639f
-
-// Overall gear ratios for the Corolla's C59 5-speed: 3.166 / 1.904 / 1.310 / 0.969 / 0.815 × final
-// drive 3.941 (≈ 3000 rpm at 70 mph in 5th). The old table (C60 numbers × 4.312) put real 4th in
-// 5th's window and real 5th outside every window, so 4th never showed and 5th read as neutral.
-// Changing this table discards the ratios the firmware learned and saved for the old one.
-static const float GEAR_RATIOS[] = { 12.48f, 7.50f, 5.16f, 3.82f, 3.21f };
-#define NUM_GEARS  5
-
-#define ENGINE_DISPLACEMENT_L  1.794f   // 1ZZ-FE
-#define REDLINE_RPM            6400
 // Rough crank horsepower per g/s of airflow (gasoline, ~0.5 lb/hp·hr BSFC)
 #define HP_PER_GS              1.30f
 
 // ── Odometer ─────────────────────────────────────────────────────────
-// To re-sync with the dash: set this to what the car's odometer reads and
-// re-flash. A changed value is detected at boot and replaces the stored total.
-#define STARTING_ODOMETER  342812.6
-// Multiplier on the OBD speed when counting miles. The car reports whole km/h (fraction dropped),
-// so 1.0 read ~1% low: 15.2 mi counted vs 15.4 on the dash (Nov 2026). Re-check over a long trip:
-// new = old × (car's trip meter miles / CarCoach miles over the same drive).
-#define ODO_CORRECTION     1.010
+// STARTING_ODOMETER and ODO_CORRECTION are in the car profile.
 // Gaps between speed samples longer than this (BLE dropout) aren't counted
 #define ODO_MAX_GAP_MS     5000
 
 // ── Fuel ─────────────────────────────────────────────────────────────
-// The 2006 Corolla doesn't report fuel level over OBD, so range is estimated
-// from fuel burned since you last held BTN3 on the Range/Fuel screen at a fill-up.
-#define TANK_GAL           13.2f
-#define LOW_FUEL_GAL        1.8f   // warn below this (estimated)
+// Cars that report fuel level over OBD use it; otherwise range is estimated from
+// fuel burned since you last held BTN3 on the Range/Fuel screen at a fill-up.
+// TANK_GAL and LOW_FUEL_GAL are in the car profile.
 #define FUEL_PRICE          3.25f  // $/gal for trip cost; 0 hides cost
 
 // ── Driving coach ────────────────────────────────────────────────────
-#define SHIFT_LIGHT_RPM    6000   // all screens flash above this; 0 = off
-#define ECO_UPSHIFT_RPM    2800   // "shift up" hint on the RPM screen; 0 = off
+// SHIFT_LIGHT_RPM and ECO_UPSHIFT_RPM are in the car profile (they depend on the engine)
 #define WARN_TEMP_C        105.0f
 #define HARD_ACCEL_G       0.28f
 #define HARD_BRAKE_G       0.35f

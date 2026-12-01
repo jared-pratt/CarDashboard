@@ -322,6 +322,12 @@ static void testLink(){
   g_elm=&car;
 }
 
+// rpm per km/h in each simulated gear: the profile's table on a manual, a typical 5-speed otherwise
+static float simRatio(int g){
+  static const float R[]={13.4f,7.6f,5.2f,3.9f,3.2f};
+  if(TRANSMISSION_MANUAL&&g<=NUM_GEARS) return GearDetector::nominal(g-1);
+  return R[g-1]*(1000.0f/60.0f/WHEEL_CIRC_M)*SPEED_CORRECTION;
+}
 // Simple car physics for the drive simulation
 struct Sim { double v=0, trueMi=0, fuelGal=0, lastA=0; int gear=0, steady=0; };
 static void carPhysics(Sim& s,double t,double dt){
@@ -332,7 +338,7 @@ static void carPhysics(Sim& s,double t,double dt){
   s.trueMi+=s.v*dt/1609.344;
   float kph=s.v*3.6f;
   int g=kph<5?0:kph<20?1:kph<40?2:kph<60?3:kph<85?4:5; s.gear=g;
-  float rpm=g?kph*GearDetector::nominal(g-1):800;
+  float rpm=g?kph*simRatio(g):800;
   car.kph=kph; car.rpm=max(800.0f,rpm); car.load=a>0?75:a<0?12:35;
   car.maf=a<0?1.2f:2.0f+car.rpm*0.004f*(0.3f+car.load/100.0f);
   s.fuelGal+=car.maf*(1+(car.ltft+car.stft)/100.0)*dt*GAL_PER_G_AIR;
@@ -369,7 +375,8 @@ static void testDrive(){
   CHECK(car.reads[0x05]>0,"coolant polled in background (overheat alert works on any screen)");
   CHECK(tel.d.nDtc==1&&strcmp(tel.d.dtc[0],"P0420")==0&&tel.d.mil,"trouble code read in background");
   printf("  gear correct %d/%d steady samples\n",gearSamples-gearWrong,gearSamples);
-  CHECK(gearSamples>100&&gearWrong<gearSamples/20,"gear right in steady driving (%d wrong)",gearWrong);
+  if(TRANSMISSION_MANUAL) CHECK(gearSamples>100&&gearWrong<gearSamples/20,"gear right in steady driving (%d wrong)",gearWrong);
+  else CHECK(tel.d.gear==0,"automatic: no gear shown");
   CHECK(tel.d.readyTotal>0,"readiness parsed (%d/%d)",tel.d.readyDone,tel.d.readyTotal);
   CHECK(tel.d.peakHp>15&&tel.d.peakAccel_g>0.25&&tel.d.peakBrake_g>0.2,"peaks: %.0f hp, +%.2f g, -%.2f g",tel.d.peakHp,tel.d.peakAccel_g,tel.d.peakBrake_g);
   CHECK(tel.d.eco>0&&tel.d.eco<=100,"eco score in range (%.0f)",tel.d.eco);
@@ -596,8 +603,7 @@ int main(int argc,char** argv){
   testNvsMigration();
   testParse();
   testFastPolling();
-  testGears();
-  testGearsCorolla();
+  if(TRANSMISSION_MANUAL&&NUM_GEARS>=5){ testGears(); testGearsCorolla(); }
   testCoolant();
   testAdapterQuirks();
   testDTC();

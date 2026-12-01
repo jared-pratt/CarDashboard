@@ -26,7 +26,9 @@ if [ ! -f build/obj/.done ]; then
   touch build/obj/.done
 fi
 python3 mkhost.py "$ROOT/src/main.cpp" build/main_host.inc
-FLAGS="-std=c++17 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -w -Ibuild -Istub -I$ROOT/src -I$L -I$SDLINC"
+# another car:  CAR=generic_manual ./tools/hosttest/run.sh  (any file in src/cars/, without .h)
+PROFILE=${CAR:+"-DCAR_PROFILE=\"cars/$CAR.h\""}
+FLAGS="-std=c++17 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -w $PROFILE -Ibuild -Istub -I$ROOT/src -I$L -I$SDLINC"
 if [ -n "$PERF" ]; then                       # timing table only: optimised, no sanitizers
   PF="-std=c++17 -O2 -w -Ibuild -Istub -I$ROOT/src -I$L -I$SDLINC"
   clang++ $PF tests.cpp build/obj/*.o -lz -o build/perf 2>&1 | grep -oE '"_SDL_[A-Za-z0-9_]+"' | sort -u | tr -d '"' | sed 's/^_//' \

@@ -36,6 +36,13 @@ Always on in the background: odometer, fuel, trip, 0-60 timing, gear learning, o
 warning, check-engine alert, low-fuel warning, shift light (`SHIFT_LIGHT_RPM`).
 After the engine turns off you get a trip summary, then the screens dim.
 
+## Your car
+Car-specific settings (gearing, tire size, engine, tank, odometer) live in a profile in `src/cars/`.
+`config.h` picks one with `CAR_PROFILE` (default: `cars/corolla_2006_ce_mt.h`). For another car, copy
+`cars/generic_manual.h` or `cars/generic_automatic.h`, fill it in, and point `CAR_PROFILE` at it.
+Automatics get no gear display (a torque converter slips, so rpm ÷ speed doesn't identify the gear).
+Host tests for another profile: `CAR=generic_manual ./tools/hosttest/run.sh`.
+
 ## Setup notes
 
 - **Odometer**: set `STARTING_ODOMETER` to what the dash reads and re-flash to re-sync.
