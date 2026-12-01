@@ -1,3 +1,4 @@
 # Screens screwed down with M2×4 into M2×3 brass heat-set inserts (instead of self-tapping M2×5).
 [displays]
+mount = "tab_screws"
 tab_screw = "insert"

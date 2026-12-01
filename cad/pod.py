@@ -75,6 +75,7 @@ USE_LIP = DS["far_edge_lip"] and DS["mount"] == "tab_screws"
 SNAP = DS["mount"] == "snap"
 SNAP_OVER = DS.get("snap_overlap", 0.7)       # snap: how far the hooks reach over the PCB
 SNAP_TAB_T, SNAP_TOP_T = 1.0, 1.5             # snap: tab-side post thickness (bends sideways), top arm thickness (bends up)
+SNAP_TAB_OVER = min(SNAP_OVER, 0.6)           # the short tab posts reach less, so they bend less (ASA is less forgiving than PETG)
 FLUSH = PL["style"] == "flush"                  # the plate is the back 3 mm of one continuous wedge
 INSET = PL["style"] == "inset"                  # the plate drops into a recess, framed by the body (like the robot head)
 WEDGE = FLUSH or INSET                          # outer shape includes the plate's thickness
@@ -327,7 +328,7 @@ def screen_snaps():
             ex = cx + sx * TAB_W / 2                        # tab side edge
             pin, pout = ex + sx * (FIT + 0.2), ex + sx * (FIT + 0.2 + SNAP_TAB_T)
             add.append(box(pin, pout, YP + 0.35, YP + 3.35, TB - 0.01, z1h))
-            tip = ex - sx * SNAP_OVER
+            tip = ex - sx * SNAP_TAB_OVER
             add.append(prism_xy([(tip, YB + 0.1), (pout, YB + 0.1), (pout, YB + 1.9), (pin, YB + 1.9), (tip, YB + 0.5)], z0h, z1h))
             cut.append(box(ex + sx * FIT, pout + sx * 0.6, YP - 0.7, YP + 0.01, z0h - 0.4, z1h + 0.4))
         zp = cz + PCB_R                                     # top edge of the PCB
@@ -586,10 +587,18 @@ def build():
             if TR - BU["panel_t"] > 0.05:
                 body -= Pos(x, D - BU["panel_t"], BU["z"]) * Rot(90, 0, 0) * cyl(BU["nut_clear_d"] / 2, 20)
 
-    if BT["velcro_recess"] and BT["curve_radius"] <= 0:
+    if BT["velcro_recess"]:
         vw, vd = BT["velcro_recess_size"]
         vd = min(vd, D - 2 * SH["edge_radius"] - 4); vw = min(vw, W - 2 * SH["edge_radius"] - 4)
-        body -= Pos(0, D / 2, -0.01) * Box(vw, vd, BT["velcro_recess_depth"] + 0.01, align=(C, C, MN))
+        dep, R = BT["velcro_recess_depth"], BT["curve_radius"]
+        if R <= 0:
+            body -= Pos(0, D / 2, -0.01) * Box(vw, vd, dep + 0.01, align=(C, C, MN))
+        else:                                        # curved bottom: a pocket of even depth that follows the curve
+            if BT["curve_axis"] == "side_to_side":
+                shell = Pos(0, D / 2, -R) * Rot(90, 0, 0) * (Cylinder(R + dep, vd) - Cylinder(R - 1, vd + 1))
+            else:
+                shell = Pos(0, D / 2, -R) * Rot(0, 90, 0) * (Cylinder(R + dep, vw) - Cylinder(R - 1, vw + 1))
+            body -= shell & box(-vw / 2, vw / 2, D / 2 - vd / 2, D / 2 + vd / 2, -R, H)
     if EX["cable_tie_anchors"]:
         for (x, y) in EX["cable_tie_points"]:         # little bridges on the floor: a tie goes under the bar
             body += box(x - 4.5, x + 4.5, y - 1.0, y + 1.0, TB + 1.8, TB + 3.3)
@@ -921,11 +930,11 @@ def screw_report(m):
         note("  screens: printed clamp + 4× M2×4 each into Ø1.6 pilots")
     if SNAP:
         lt = CENTERS[0][1] - (TAB_END - 5.83) - 0.5 - TB
-        st = 3 * SNAP_TAB_T * SNAP_OVER / (2 * lt * lt)
+        st = 3 * SNAP_TAB_T * SNAP_TAB_OVER / (2 * lt * lt)
         la = 16 - 2.0
         sa = 3 * SNAP_TOP_T * SNAP_OVER / (2 * la * la)
         note(f"  screens: snap in, no screws — 2 hooks grip the sides of each tab, a springy arm from the top wall grips the top edge"
-             f" ({SNAP_OVER:g} mm over the PCB). Push each screen straight in until it clicks; made to go in once")
+             f" ({SNAP_TAB_OVER:g} / {SNAP_OVER:g} mm over the PCB). Push each screen straight in until it clicks; made to go in once")
         note(f"    tab posts bend {st * 100:.1f}%, top arms {sa * 100:.1f}% while the screen goes in (PETG/ASA fine below ~3% for a one-time snap)")
         if DS["tab"] != "down": note("    WARNING: snap assumes tab = \"down\"")
 
@@ -943,7 +952,7 @@ def hardware_list(m):
     if US["type"] == "panel" and m["usb"] and m["usb"][0] in ("rear", "plate"):
         note("  1× panel-mount USB-C socket (flange with 2 holes, mounted from outside) + 2× M2×6 + 2× M2 nut, short USB-C cable to the ESP32")
     note(f"  {int(BU['count'])}× 7 mm panel-mount momentary button (yours)")
-    note("  Velcro on the bottom" + (f" (recess {BT['velcro_recess_size'][0]:g} × {BT['velcro_recess_size'][1]:g} × {BT['velcro_recess_depth']:g})" if BT["velcro_recess"] and BT["curve_radius"] <= 0 else ""))
+    note("  Velcro on the bottom" + (f" (recess {BT['velcro_recess_size'][0]:g} × {BT['velcro_recess_size'][1]:g} × {BT['velcro_recess_depth']:g})" if BT["velcro_recess"] else ""))
 
 # ── fit-test pieces ───────────────────────────────────────────────────────────────────────
 def fit_tests(m):

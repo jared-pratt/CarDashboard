@@ -1,0 +1,3 @@
+# Screens held by 2 × M2×5 self-tapping screws through the tab holes + a lip over the top edge (instead of snapping in).
+[displays]
+mount = "tab_screws"

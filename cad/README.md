@@ -9,7 +9,7 @@ from a settings file so you can change anything and regenerate. **You edit
 ```
 cd ~/Desktop/CarCoach/cad
 ./.venv/bin/python pod.py                              # → out/ (print/, test_pieces/, onshape/, report.txt) + previews/
-./.venv/bin/python pod.py presets/snap_screens.toml    # a preset on top → out/presets/snap_screens/ (same layout)
+./.venv/bin/python pod.py presets/screw_screens.toml   # a preset on top → out/presets/screw_screens/ (same layout)
 ./.venv/bin/python pod.py --window-styles              # also redraw previews/window_styles.png
 ```
 
@@ -81,7 +81,8 @@ Read the report after a change; it names anything that collides and where.
 ### Presets (`./.venv/bin/python pod.py presets/<name>.toml`)
 | Preset | What |
 |---|---|
-| `snap_screens` | screens snap in, no M2 screws: hooks grip each tab's sides and a springy arm from the top wall grips the top edge. Push in until it clicks; made to go in once |
+| `screw_screens` | screens held by 2 × M2 screws each + a lip, instead of snapping in (the default now: hooks grip each tab's sides and a springy arm from the top wall grips the top edge; push in until it clicks, made to go in once) |
+| `no_velcro_pocket` | plain bottom, no Velcro pocket (stick it straight on) |
 | `curved_bottom` | concave bottom (R300 left-right) for a rounded column shroud (your settings now use R250, matched with the gauge) |
 | `window_fillet` / `window_bezel` / `window_inset` / `window_plain` | the other window edges (default is the 45° chamfer) |
 | `low_usb` | USB-C hole at the lowest spot on the back (7.3 mm) |
@@ -100,7 +101,7 @@ stand-in, because it shrinks and flows differently, and these fits are tenths of
 
 | Piece | Check | If it's off |
 |---|---|---|
-| `pod_test1_screen_pocket.stl` | a screen drops in, slides under the lip, both M2×5 bite, the window lines up with the lit area | tight → `displays.pocket_fit` 0.3–0.35; window off → `window_d` |
+| `test1_screen_pocket.stl` | a screen pushes straight in and clicks (both tab hooks + the top arm), sits tight against the front with no rattle, the window lines up with the lit area (`screw_screens` preset: slides under the lip, both M2×5 bite) | tight → `displays.pocket_fit` 0.3–0.35; window off → `window_d` |
 | `pod_test2_esp32_holder.stl` | the board clicks in on the ledges, doesn't rattle, nothing presses EN/BOOT | too stiff/loose → `esp32.hook_overlap` (0.6–1.0); board size → `esp32.length/width` |
 | `pod_test3_usb_hole.stl` | (only without `wrap_rear`) your cable's plug pushes through | → `usb.slot` |
 | `pod_test4_insert_screw_button.stl` | heat-set an insert, screw the plate piece on with an M3×8 countersunk: head sits flush; a button + nut fits | insert loose → `plate.insert_d` 3.9; head proud → `csk_depth` |
@@ -152,12 +153,12 @@ Use whichever lets your jumpers reach better. Either way, its USB-C end faces th
 positions pass the fit check; the button over the board gets 1.5 mm to the jumper stand-ins.
 
 ### Hardware
-8 × M3 × 8 countersunk + 8 × M3 × 4 (short) heat-set inserts (plate) · 6 × M2 × 5 self-tapping (screens)
+8 × M3 × 8 countersunk + 8 × M3 × 4 (short) heat-set inserts (plate) · no screws for the screens (snap-in; 6 × M2 × 5 with the `screw_screens` preset)
 · your USB-C cable + 1 zip tie · 3 × 7 mm buttons · Velcro.
 
 ### Assembly
 1. Pull the supports out of the recess, then heat-set the 8 M3 × 4 inserts into the seat (iron straight down).
-2. Screens (cover off, back wide open): tab **down**. Slide each one 1 mm toward its tab, push it in, slide it up under the lip, then 2 × M2 × 5 through the tab holes, straight in from behind. Plug their jumpers in.
+2. Screens (cover off, back wide open): tab **down**, square to its window, push straight in until the tab hooks and the top arm click. It's meant to go in once, so check the screen works first. Plug their jumpers in. (`screw_screens`: slide each 1 mm toward its tab, push in, slide up under the lip, then 2 × M2 × 5 through the tab holes.)
 3. Lay the USB-C cable in from the back and zip-tie it to the bridge inside, leaving enough slack to reach the ESP32 and to drop it into the cover's notch.
 4. ESP32 module side **down**, USB-C toward the middle: set it on the four corner seats and press straight down until both ends click. To take it out, pull one end's two hooks outward and lift. Plug in the jumpers and the USB-C cable.
 5. Buttons through the plate (nut inside), wire them, then fit the cover (cable in its notch) and screw it down with 8 × M3 × 8.

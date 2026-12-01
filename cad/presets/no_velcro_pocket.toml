@@ -1,0 +1,3 @@
+# Plain bottom, no Velcro pocket: stick the Velcro / Dual Lock straight on (it sits ~3-4 mm proud).
+[bottom]
+velcro_recess = false

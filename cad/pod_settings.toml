@@ -39,7 +39,7 @@ curve_radius = 250.0         # matched with the r250 gauge on the steering colum
                              # Measure: lay a ruler across the column, measure the gap h at the middle
                              # over a span L → radius = L²/(8h) + h/2
 curve_axis   = "side_to_side" # "side_to_side" (column rounded left-right) | "front_to_back"
-velcro_recess       = true   # shallow pocket so the Velcro sits flush (flat bottom only)
+velcro_recess       = true   # shallow pocket so the Velcro sits flush (follows the bottom curve) — presets/no_velcro_pocket turns it off
 velcro_recess_depth = 1.0
 velcro_recess_size  = [110.0, 40.0]
 gauge_radii  = [0, 800, 500, 350, 250, 180]   # curve gauges printed with the test pieces (0 = flat)
@@ -55,9 +55,9 @@ bezel_height     = 1.2       # bezel only: how far the ring stands proud of the 
 pocket_fit       = 0.25      # clearance around the PCB in its pocket (0.2 snug … 0.35 loose)
 glass_thickness  = 1.5       # measure: PCB front to glass front (the tab sits this far back)
 jumper_depth     = 22.0      # how far the header + Dupont plugs stick out behind each screen
-mount            = "tab_screws"   # "tab_screws" (2× M2 through the tab holes + lip) | "snap" (no screws: hooks grip the tab
-                                  #  sides + top edge, push in until it clicks — presets/snap_screens) | "clamp" (printed clamp, 4× M2) | "none"
-snap_overlap     = 0.7       # snap only: how far the hooks reach over the screen PCB
+mount            = "snap"     # "snap" (no screws: hooks grip the tab sides + top edge, push in until it clicks; goes in once)
+                             #  | "tab_screws" (2× M2 through the tab holes + lip — presets/screw_screens) | "clamp" (printed clamp, 4× M2) | "none"
+snap_overlap     = 0.7       # snap only: how far the top hook reaches over the screen PCB (the tab hooks use at most 0.6)
 tab_screw        = "self_tapping" # "self_tapping" (M2×5 into a 1.6 pilot) | "insert" (M2×4 into an M2×3 heat-set insert)
 far_edge_lip     = true      # tab_screws only: small lip over the far edge so the PCB can't lift
 tool_holes       = false     # without plate.wrap_rear: a screwdriver hole in the lower back wall behind each tab screw

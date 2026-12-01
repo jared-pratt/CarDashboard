@@ -43,6 +43,6 @@ Status file for the enclosure work (so it can be resumed). Update the checklist 
 - [x] Owner picked design B: top rounds into the sides (top_radius 14, inside r11, elliptical cover corners, corner screws on the curve)
 - [x] Test prints: ESP32 holder didn't fit (size was a guess, rested on the pin solder, fixed hook blocked it) → 50 × 28 from the robot calipers, corner cradles + side guides + 2 hooks per end, board lowered to 9.5 mm (lowest with a straight USB-C plug); stubs added to the fit check
 - [x] Bottom curve: owner's r250 gauge fits the column → curve_radius 250 (Velcro straight on the curve)
-- [x] Snap-in screens option (mount = "snap", presets/snap_screens): tab-side hooks + top arm into the sloped wall; screws stay default
+- [x] Snap-in screens option (mount = "snap", presets/snap_screens): tab-side hooks + top arm into the sloped wall; now the default (screws: presets/screw_screens)
 - [x] Folders: out/print, out/test_pieces, out/onshape, out/presets/<name>/; reference/, old_versions/, tools/
 - [ ] Owner: print test pieces + gauges, pick curve_radius, pick edge radius (r3/r4/r5 compared) (length/width/USB overhang) and the panel USB-C socket; pick window edge + bottom curve; print v4, report fit
