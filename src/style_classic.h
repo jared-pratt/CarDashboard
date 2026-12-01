@@ -111,13 +111,13 @@ namespace classic {
   }
 
   static void speedometer(const CarData& d){
-    float mph=d.speed_kph*0.621371f;
-    GaugeSpec g; g.mn=0; g.mx=120; g.ticks=6; g.minorPer=4;
+    float mph=uSpeed(d.speed_kph);   // in the display unit
+    GaugeSpec g; g.mn=0; g.mx=SPEED_FULL; g.ticks=6; g.minorPer=4;
     face(); scale(g);
-    textAt("MPH",120,80,&fonts::FreeSans9pt7b,GREY);
-    needle(mph/120.0f);
-    drum(odoDigits(d.odo_mi,6),153,13,20,true,&fonts::FreeSansBold9pt7b);
-    char tb[20]; snprintf(tb,sizeof(tb),"TRIP %.1f",d.trip_mi);
+    textAt(U_SPEED_CAP,120,80,&fonts::FreeSans9pt7b,GREY);
+    needle(mph/SPEED_FULL);
+    drum(odoDigits(uDist(d.odo_mi),6),153,13,20,true,&fonts::FreeSansBold9pt7b);
+    char tb[20]; snprintf(tb,sizeof(tb),"TRIP %.1f",uDist(d.trip_mi));
     textAt(tb,120,182,&fonts::FreeSans9pt7b,GREY);
     pageDots();
   }
@@ -125,9 +125,9 @@ namespace classic {
   static void odometer(const CarData& d){
     face();
     textAt("ODOMETER",120,72,&fonts::FreeSans9pt7b,GREY);
-    drum(odoDigits(d.odo_mi,6),104,21,32,true,&fonts::FreeSansBold12pt7b);
+    drum(odoDigits(uDist(d.odo_mi),6),104,21,32,true,&fonts::FreeSansBold12pt7b);
     textAt("TRIP",120,146,&fonts::FreeSans9pt7b,GREY);
-    drum(odoDigits(d.trip_mi,4),172,15,22,true,&fonts::FreeSansBold9pt7b);
+    drum(odoDigits(uDist(d.trip_mi),4),172,15,22,true,&fonts::FreeSansBold9pt7b);
     textAt("resets on power cycle",120,203,&fonts::Font0,DIM);
     pageDots();
   }
@@ -153,7 +153,7 @@ namespace classic {
     spr.fillSmoothCircle((int)kx,(int)ky,8,rgb(24,24,26));
     spr.fillSmoothCircle((int)kx-3,(int)ky-3,2,rgb(120,120,126));
     textAt(d.gear>0?String(String("GEAR ")+d.gear):String("NEUTRAL"),120,198,&fonts::FreeSansBold9pt7b,AMBER);
-    char sb[28]; snprintf(sb,sizeof(sb),"%d mph  %d rpm",(int)(d.speed_kph*0.621371f),(int)d.rpm);
+    char sb[28]; snprintf(sb,sizeof(sb),"%d %s  %d rpm",(int)uSpeed(d.speed_kph),U_SPEED,(int)d.rpm);
     textAt(sb,120,214,&fonts::Font0,GREY);
     pageDots();
   }

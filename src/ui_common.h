@@ -7,6 +7,25 @@
 //  update on spr.firstBand().
 // ─────────────────────────────────────────────────────────────────────
 
+// ── Units (config.h: UNITS_METRIC, TEMP_FAHRENHEIT) ──────────────────
+static inline float uSpeed(float kph){ return UNITS_METRIC?kph:kph*KPH2MPH; }
+static inline float uSpeedMph(float mph){ return UNITS_METRIC?mph/KPH2MPH:mph; }
+static inline double uDist(double mi){ return UNITS_METRIC?mi/KPH2MPH:mi; }
+static inline float uVol(float gal){ return UNITS_METRIC?gal*3.78541f:gal; }
+static inline float uTemp(float c){ return TEMP_FAHRENHEIT?c*1.8f+32.0f:c; }
+static inline float uEcon(float mpg){ return UNITS_METRIC?(mpg>0.1f?235.215f/mpg:NAN):mpg; }   // mpg or L/100 km
+static const char* const U_SPEED     =UNITS_METRIC?"km/h":"mph";
+static const char* const U_SPEED_CAP =UNITS_METRIC?"KM/H":"MPH";
+static const char* const U_DIST      =UNITS_METRIC?" km":" mi";
+static const char* const U_DIST_WORD =UNITS_METRIC?"km":"miles";
+static const char* const U_VOL       =UNITS_METRIC?" L":" gal";
+static const char* const U_ECON      =UNITS_METRIC?"L/100 km":"mpg";
+static const char* const U_TEMP      =TEMP_FAHRENHEIT?"F":"C";
+static const char* const U_TEMP_WORD =TEMP_FAHRENHEIT?"fahrenheit":"celsius";
+static const float SPEED_FULL=UNITS_METRIC?200.0f:120.0f;   // speedometer full scale
+// economy gauges keep their mpg arc (longer = better); in L/100 km the mpg dial numbers are hidden
+static const char* const NO_LABELS[]={"","","","","","","","","","",""};
+
 enum Tone : uint8_t { T_NORM, T_DIM, T_GOOD, T_WARN, T_BAD, T_ACCENT };
 
 struct GaugeSpec {

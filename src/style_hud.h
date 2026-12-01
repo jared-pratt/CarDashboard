@@ -114,10 +114,10 @@ namespace hud {
   }
   static void speed(const CarData& d){
     bg();
-    float mph=d.speed_kph*KPH2MPH;
+    float mph=uSpeed(d.speed_kph);   // in the display unit
     tape(40,true,mph,5,2,2.2f);
     tape(200,false,d.rpm/100.0f,5,2,1.6f);
-    trackedText("MPH",120,70,&fonts::DejaVu9,G2,3);
+    trackedText(U_SPEED_CAP,120,70,&fonts::DejaVu9,G2,3);
     static const lgfx::IFont* const F[]={&fonts::DejaVu56,&fonts::DejaVu40};
     String s=String((int)roundf(mph));
     const lgfx::IFont* f=fitFont(s,100,F,2); spr.setFont(f); int w=max(80,spr.textWidth(s.c_str())+20);

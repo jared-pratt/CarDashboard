@@ -103,7 +103,8 @@ static bool buildScreen(ScreenId id,const CarData& d,GaugeSpec& g,InfoSpec& s){
       g.val=g.valid?constrain(d.speed_kph*7.103f/d.maf_g_s,0.0f,99.9f):0;
       g.mx=100; g.ticks=4; g.minorPer=5;
       stops(g,ORANGE,MINT,GREEN); mood(g,GREEN,TEAL);
-      g.title="INSTANT MPG"; g.nice="Right now"; g.unit="mpg"; g.hero=String((int)g.val);
+      g.title=UNITS_METRIC?"ECONOMY":"INSTANT MPG"; g.nice="Right now"; g.unit=U_ECON;
+      g.hero=UNITS_METRIC?fmtF(uEcon(g.val),1):String((int)g.val); if(UNITS_METRIC) g.labels=NO_LABELS;
       if(g.valid&&d.maf_g_s<2.5f&&mph>15){ g.sub="Coasting"; g.subTone=T_GOOD; }
       return true;
     case S_LOAD:
@@ -146,19 +147,20 @@ static bool buildScreen(ScreenId id,const CarData& d,GaugeSpec& g,InfoSpec& s){
       if(!isnan(lam)) s.add("Air/fuel",fmtF(lam*14.7f,1,":1"));
       else if(d.has(P_CMDEQ)) s.add("Cmd AFR",fmtF(d.v[P_CMDEQ]*14.7f,1,":1"));
       if(d.has(P_O2S2)) s.add("Rear O2",fmtF(d.v[P_O2S2],2," V"));
-      if(d.has(P_CATTEMP)) s.add("Catalyst",fmtF(d.v[P_CATTEMP],0," C"));
+      if(d.has(P_CATTEMP)) s.add("Catalyst",fmtF(uTemp(d.v[P_CATTEMP]),0,TEMP_FAHRENHEIT?" F":" C"));
       if(d.has(P_BARO)){
         float ft=(1.0f-powf(d.v[P_BARO]/101.325f,0.190263f))*145366.45f;
-        s.add("Elevation",fmtThousands((long)(roundf(ft/10)*10))+" ft");
+        if(UNITS_METRIC) s.add("Elevation",fmtThousands((long)(roundf(ft*0.3048f/10)*10))+" m");
+        else s.add("Elevation",fmtThousands((long)(roundf(ft/10)*10))+" ft");
       }
       if(d.has(P_RUNTIME)&&s.n<6) s.add("Engine on",fmtDur((uint32_t)constrain(d.v[P_RUNTIME],0.0f,1e6f)*1000));
       if(d.has(P_FUELSYS)&&s.n<6) s.add("Fuel loop",fuelSysText(d.v[P_FUELSYS]));
       if(!s.n) s.add("Waiting for","data",T_DIM);
       return false; }
     case S_SPEED:   // used by styles without a custom speed screen
-      g.val=mph; g.mx=120; g.ticks=6; g.minorPer=4;
+      g.val=uSpeed(d.speed_kph); g.mx=SPEED_FULL; g.ticks=6; g.minorPer=4;
       stops(g,TEAL,BLUE,PURPLE); mood(g,BLUE,TEAL);
-      g.title="SPEED"; g.nice="Speed"; g.hero=String((int)roundf(mph)); g.unit="mph";
+      g.title="SPEED"; g.nice="Speed"; g.hero=String((int)roundf(uSpeed(d.speed_kph))); g.unit=U_SPEED;
       g.sub=ordinal(d.gear);
       return true;
     case S_THROTTLE:
@@ -169,20 +171,20 @@ static bool buildScreen(ScreenId id,const CarData& d,GaugeSpec& g,InfoSpec& s){
       return true;
     case S_ODO:     // fallback for styles without a custom odometer
       s.title="ODOMETER"; s.nice="Odometer"; mood(s,rgb(40,200,140),BLUE);
-      s.hero=fmtThousands((long)d.odo_mi); s.unit="miles";
-      s.add("Tenths",String((long)(d.odo_mi*10.0)%10));
-      s.add("Trip",fmtF(d.trip_mi,1," mi"));
-      if(d.has(P_CLRDIST)) s.add("Since cleared",fmtThousands((long)(d.v[P_CLRDIST]*KPH2MPH))+" mi");
+      s.hero=fmtThousands((long)uDist(d.odo_mi)); s.unit=U_DIST_WORD;
+      s.add("Tenths",String((long)(uDist(d.odo_mi)*10.0)%10));
+      s.add("Trip",fmtF(uDist(d.trip_mi),1,U_DIST));
+      if(d.has(P_CLRDIST)) s.add("Since cleared",fmtThousands((long)(UNITS_METRIC?d.v[P_CLRDIST]:d.v[P_CLRDIST]*KPH2MPH))+U_DIST);
       return false;
     case S_TRIP: {
       s.title="TRIP"; s.nice="This drive"; mood(s,BLUE,MINT);
-      s.hero=fmtF(d.trip_mi,d.trip_mi<100?1:0); s.unit="miles";
+      s.hero=fmtF(uDist(d.trip_mi),uDist(d.trip_mi)<100?1:0); s.unit=U_DIST_WORD;
       s.add("Drive time",fmtDur(d.trip_ms));
       float hrs=d.moving_ms/3600000.0f;
-      s.add("Avg speed",hrs>0.005f?fmtF(d.trip_mi/hrs,0," mph"):String("--"));
-      s.add("Fuel",fmtF(d.tripFuel_gal,2," gal"));
+      s.add("Avg speed",hrs>0.005f?fmtF(uDist(d.trip_mi)/hrs,0,UNITS_METRIC?" km/h":" mph"):String("--"));
+      s.add("Fuel",fmtF(uVol(d.tripFuel_gal),2,U_VOL));
       float mpg=d.tripFuel_gal>0.02f?d.trip_mi/d.tripFuel_gal:NAN;
-      s.add("Economy",fmtF(mpg,1," mpg"),!isnan(mpg)&&mpg>=30?T_GOOD:T_NORM);
+      s.add("Economy",fmtF(uEcon(mpg),1,UNITS_METRIC?" L/100":" mpg"),!isnan(mpg)&&mpg>=30?T_GOOD:T_NORM);
       if(FUEL_PRICE>0) s.add("Cost",String("$")+fmtF(d.tripFuel_gal*FUEL_PRICE,2));
       return false; }
     case S_ACCEL: {
@@ -206,7 +208,7 @@ static bool buildScreen(ScreenId id,const CarData& d,GaugeSpec& g,InfoSpec& s){
       }
       s.add("0-30",d.t30?fmtF(d.t30,2," s"):String("--"));
       s.add("0-60",d.t60?fmtF(d.t60,2," s"):String("--"));
-      if(d.tQtr){ snprintf(b,sizeof(b),"%.1f s @ %d",d.tQtr,(int)d.trapMph); s.add("1/4 mile",b); }
+      if(d.tQtr){ snprintf(b,sizeof(b),"%.1f s @ %d",d.tQtr,(int)uSpeedMph(d.trapMph)); s.add("1/4 mile",b); }
       else s.add("1/4 mile","--");
       s.add("Best 0-60",d.best60?fmtF(d.best60,2," s"):String("--"),T_ACCENT);
       s.add("Best 1/4",d.bestQtr?fmtF(d.bestQtr,1," s"):String("--"),T_ACCENT);
@@ -219,28 +221,28 @@ static bool buildScreen(ScreenId id,const CarData& d,GaugeSpec& g,InfoSpec& s){
       s.add("Hard brakes",String(d.hardBrake),d.hardBrake>3?T_WARN:T_NORM);
       s.add("Coasting",fmtF(d.coastPct,0,"%"),d.coastPct>10?T_GOOD:T_NORM);
       s.add("Idling",fmtDur(d.idle_ms));
-      s.add("Top speed",fmtF(d.top_mph,0," mph"));
+      s.add("Top speed",fmtF(uSpeedMph(d.top_mph),0,UNITS_METRIC?" km/h":" mph"));
       return false; }
     case S_COOLANT:
       g.valid=d.has(P_COOLANT);
-      g.val=d.coolant_c; g.mn=40; g.mx=120; g.ticks=4; g.minorPer=4;
+      g.val=uTemp(d.coolant_c); g.mn=uTemp(40); g.mx=uTemp(120); g.ticks=4; g.minorPer=4;
       g.warnFrac=0.75f; g.dangerFrac=(WARN_TEMP_C-40)/80.0f;
       g.solid=d.coolant_c<70?BLUE:d.coolant_c<100?GREEN:d.coolant_c<WARN_TEMP_C?ORANGE:RED;
       mood(g,BLUE,INDIGO);
-      g.title="COOLANT"; g.nice="Coolant"; g.hero=String((int)d.coolant_c); g.heroDegree=true; g.unit="celsius";
+      g.title="COOLANT"; g.nice="Coolant"; g.hero=String((int)roundf(uTemp(d.coolant_c))); g.heroDegree=true; g.unit=U_TEMP_WORD;
       if(d.coolant_c>=WARN_TEMP_C) g.heroTone=T_BAD; else if(d.coolant_c<60&&g.valid){ g.sub="Warming up"; g.subTone=T_ACCENT; }
-      if(!g.sub.length()&&d.has(P_IAT)){ snprintf(b,sizeof(b),"Intake %dC",(int)d.iat_c); g.sub=b; }
+      if(!g.sub.length()&&d.has(P_IAT)){ snprintf(b,sizeof(b),"Intake %d%s",(int)roundf(uTemp(d.iat_c)),U_TEMP); g.sub=b; }
       if(!isnan(d.coolMax)){ static char h[40];
-        if(d.coolGlitches) snprintf(h,sizeof(h),"max %dC  -  %u glitches filtered",(int)d.coolMax,d.coolGlitches);
-        else snprintf(h,sizeof(h),"max %dC this drive",(int)d.coolMax);
+        if(d.coolGlitches) snprintf(h,sizeof(h),"max %d%s  -  %u glitches filtered",(int)roundf(uTemp(d.coolMax)),U_TEMP,d.coolGlitches);
+        else snprintf(h,sizeof(h),"max %d%s this drive",(int)roundf(uTemp(d.coolMax)),U_TEMP);
         g.hint=h; }
       return true;
     case S_AVGMPG:
       g.valid=d.avgFuel_gal>0.02f; g.val=constrain(d.avgMPG,0.0f,50.0f); g.mx=50; g.ticks=5; g.minorPer=5;
       stops(g,ORANGE,MINT,GREEN); mood(g,GREEN,TEAL);
-      snprintf(b,sizeof(b),"%.1f",d.avgMPG);
-      g.title="AVERAGE MPG"; g.nice="Average economy"; g.unit="mpg"; g.hero=b;
-      snprintf(b,sizeof(b),"over %s mi",fmtThousands((long)d.avgDist_mi).c_str()); g.sub=b;
+      g.hero=fmtF(uEcon(d.avgMPG),1); if(UNITS_METRIC) g.labels=NO_LABELS;
+      g.title=UNITS_METRIC?"AVG ECONOMY":"AVERAGE MPG"; g.nice="Average economy"; g.unit=U_ECON;
+      snprintf(b,sizeof(b),"over %s%s",fmtThousands((long)uDist(d.avgDist_mi)).c_str(),U_DIST); g.sub=b;
       return true;
     case S_FUELTRIM:
       g.valid=d.has(P_LTFT);
@@ -256,19 +258,19 @@ static bool buildScreen(ScreenId id,const CarData& d,GaugeSpec& g,InfoSpec& s){
     case S_FUELUSED: {
       float trim=constrain(1.0f+(d.ltft+d.stft)/100.0f,0.5f,2.0f);
       float rate=d.maf_g_s*trim*3600.0f*GAL_PER_G_AIR;
-      g.val=rate; g.mx=3; g.ticks=3; g.minorPer=5;
+      g.val=uVol(rate); g.mx=uVol(3); g.ticks=3; g.minorPer=5;
       stops(g,GREEN,YELLOW,ORANGE); mood(g,ORANGE,PINK);
-      snprintf(b,sizeof(b),d.fuel_gal<10?"%.3f":"%.2f",d.fuel_gal);
-      g.title="FUEL USED"; g.nice="Fuel used"; g.hero=b; g.unit="gal since fill-up";
-      snprintf(b,sizeof(b),"%.2f gal/hr",rate); g.sub=b;
+      snprintf(b,sizeof(b),uVol(d.fuel_gal)<10?"%.3f":"%.2f",uVol(d.fuel_gal));
+      g.title="FUEL USED"; g.nice="Fuel used"; g.hero=b; g.unit=UNITS_METRIC?"litres since fill-up":"gal since fill-up";
+      snprintf(b,sizeof(b),"%.2f%s/hr",uVol(rate),U_VOL); g.sub=b;
       return true; }
     case S_RANGE: {
       static const char* const L[]={"E","1/4","1/2","3/4","F"};
       g.val=d.fuelLeft_gal; g.mx=TANK_GAL; g.ticks=4; g.minorPer=2; g.labels=L;
       g.lowZones=true; g.dangerFrac=LOW_FUEL_GAL/TANK_GAL; g.warnFrac=0.25f;
       stops(g,RED,YELLOW,GREEN); mood(g,ORANGE,GREEN);
-      g.title="RANGE"; g.nice="Range"; g.hero=String("~")+String((int)roundf(d.range_mi)); g.unit=d.fuelMeasured?"miles":"miles (estimated)";
-      snprintf(b,sizeof(b),"%.1f gal left",d.fuelLeft_gal); g.sub=b;
+      g.title="RANGE"; g.nice="Range"; g.hero=String("~")+String((int)roundf(uDist(d.range_mi))); g.unit=d.fuelMeasured?U_DIST_WORD:(UNITS_METRIC?"km (estimated)":"miles (estimated)");
+      snprintf(b,sizeof(b),"%.1f%s left",uVol(d.fuelLeft_gal),U_VOL); g.sub=b;
       if(d.fuelLeft_gal<LOW_FUEL_GAL){ g.heroTone=T_BAD; g.subTone=T_BAD; }
       if(!d.fuelMeasured) g.hint="hold BTN3 3s after filling up";
       return true; }
@@ -281,7 +283,7 @@ static bool buildScreen(ScreenId id,const CarData& d,GaugeSpec& g,InfoSpec& s){
       else { s.hero="OK"; s.heroTone=T_GOOD; s.unit="no trouble codes"; }
       for(int i=d.clearArmed?0:1;i<d.nDtc&&s.n<3;i++){ snprintf(b,sizeof(b),"Code %d",i+1); s.add(b,d.dtc[i],T_BAD); }
       if(d.readyTotal) s.add("Readiness",String(d.readyDone)+"/"+String(d.readyTotal)+" ready",d.readyDone==d.readyTotal?T_GOOD:T_WARN);
-      if(d.has(P_CLRDIST)) s.add("Since cleared",fmtThousands((long)(d.v[P_CLRDIST]*KPH2MPH))+" mi");
+      if(d.has(P_CLRDIST)) s.add("Since cleared",fmtThousands((long)(UNITS_METRIC?d.v[P_CLRDIST]:d.v[P_CLRDIST]*KPH2MPH))+U_DIST);
       if(d.has(P_BATT)&&s.n<5) s.add("Battery",fmtF(d.v[P_BATT],1," V"),d.v[P_BATT]<12.2f?T_BAD:T_NORM);
       if(d.coolGlitches&&s.n<5) s.add("Temp glitches",String(d.coolGlitches),T_WARN);
       if(!s.n) s.add("Status","waiting for car",T_DIM);

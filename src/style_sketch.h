@@ -304,16 +304,16 @@ namespace sketch {
   static void speed(const CarData& d){
     paper();
     uint32_t s0=seed();
-    float mph=d.speed_kph*KPH2MPH;
+    float mph=uSpeed(d.speed_kph);   // in the display unit
     inkCircle(120,120,112,1.5f,INK,s0+1);
-    washArc(106,110,135,270*clamp01(mph/120),pigment(CERULEAN),s0+2,0.9f);
+    washArc(106,110,135,270*clamp01(mph/SPEED_FULL),pigment(CERULEAN),s0+2,0.9f);
     hand(String((int)roundf(mph)),120,70,fitScale(String((int)roundf(mph)),7.0f,170),INK,1,0,s0+3);
-    script("mph",120,106,PENCIL);
+    script(U_SPEED,120,106,PENCIL);
     const int carX=(240-COROLLA_W)/2, carY=122, ground=carY+COROLLA_H+1;
     washBlob(120,ground+2,COROLLA_W*0.48f,5,PAYNE,s0+4,0.8f);             // shadow
     inkLine(26,ground,214,ground+1,1.4f,INK,s0+5);
     // motion lines behind the car, longer when faster
-    float len=constrain(mph*0.5f,0.0f,34.0f);
+    float len=constrain(d.speed_kph*KPH2MPH*0.5f,0.0f,34.0f);
     if(len>3) for(int i=0;i<3;i++){
       float y=carY+18+i*11, x1=carX-4-i*3+fmodf(-laneShift*0.6f+i*7,6.0f);
       inkLine(x1-len,y,x1,y,1.0f,PENCIL,s0+6+i);
@@ -340,7 +340,7 @@ namespace sketch {
     }
     inkCircle(kx,ky,6,2.2f,CRIMSON,s0+40,10);
     script(ordinal(d.gear),120,199,INK);
-    char sb[28]; snprintf(sb,sizeof(sb),"%d mph   %d rpm",(int)(d.speed_kph*KPH2MPH),(int)d.rpm);
+    char sb[28]; snprintf(sb,sizeof(sb),"%d %s   %d rpm",(int)uSpeed(d.speed_kph),U_SPEED,(int)d.rpm);
     textAt(sb,120,216,&fonts::DejaVu9,PENCIL);
     pageDots();
   }
@@ -350,7 +350,7 @@ namespace sketch {
     uint32_t s0=seed();
     inkCircle(120,120,112,1.6f,INK,s0+1);
     script("Odometer",120,58,INK,textdatum_t::middle_center,true);
-    long tenths=(long)(d.odo_mi*10.0); char b[16]; snprintf(b,sizeof(b),"%06ld%ld",(tenths/10)%1000000,tenths%10);
+    long tenths=(long)(uDist(d.odo_mi)*10.0); char b[16]; snprintf(b,sizeof(b),"%06ld%ld",(tenths/10)%1000000,tenths%10);
     const int cw=22, gap=7, x0=120-(7*cw+gap)/2;              // a decimal point before the red tenths box
     for(int i=0;i<7;i++){
       int x=x0+i*cw+(i==6?gap:0);
@@ -359,8 +359,8 @@ namespace sketch {
       inkRect(x+1,86,cw-2,32,1.2f,i==6?CRIMSON:INK,s0+10+i*4);
       hand(String(b[i]),x+cw/2,102,3.0f,INK,1,1.4f,s0+50+i);
     }
-    script("miles",120,136,PENCIL);
-    char tb[24]; snprintf(tb,sizeof(tb),"%.1f",d.trip_mi);
+    script(U_DIST_WORD,120,136,PENCIL);
+    char tb[24]; snprintf(tb,sizeof(tb),"%.1f",uDist(d.trip_mi));
     script("trip",88,172,PENCIL,textdatum_t::middle_right);
     hand(tb,96,172,2.6f,INK,0,1.2f,s0+70);
     inkLine(92,186,170,185,1.0f,PENCIL,s0+71);

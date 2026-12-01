@@ -313,17 +313,17 @@ static const char* linkText(uint8_t l){
 static void summaryScreen(int i,const CarData& d,const StyleOps& st){
   InfoSpec s;
   if(i==0){
-    s.title="TRIP"; s.nice="Trip summary"; s.hero=fmtF(d.trip_mi,1); s.unit="miles";
+    s.title="TRIP"; s.nice="Trip summary"; s.hero=fmtF(uDist(d.trip_mi),1); s.unit=U_DIST_WORD;
     s.add("Drive time",fmtDur(d.trip_ms));
-    float hrs=d.moving_ms/3600000.0f; s.add("Avg speed",hrs>0.005f?fmtF(d.trip_mi/hrs,0," mph"):String("--"));
-    s.add("Top speed",fmtF(d.top_mph,0," mph"));
+    float hrs=d.moving_ms/3600000.0f; s.add("Avg speed",hrs>0.005f?fmtF(uDist(d.trip_mi)/hrs,0,UNITS_METRIC?" km/h":" mph"):String("--"));
+    s.add("Top speed",fmtF(uSpeedMph(d.top_mph),0,UNITS_METRIC?" km/h":" mph"));
   } else if(i==1){
     float mpg=d.tripFuel_gal>0.02f?d.trip_mi/d.tripFuel_gal:NAN;
-    s.title="ECONOMY"; s.nice="Trip economy"; s.hero=fmtF(mpg,1); s.unit="mpg this drive";
+    s.title="ECONOMY"; s.nice="Trip economy"; s.hero=fmtF(uEcon(mpg),1); s.unit=UNITS_METRIC?"L/100 km this drive":"mpg this drive";
     s.heroTone=!isnan(mpg)&&mpg>=30?T_GOOD:T_NORM;
-    s.add("Fuel",fmtF(d.tripFuel_gal,2," gal"));
+    s.add("Fuel",fmtF(uVol(d.tripFuel_gal),2,U_VOL));
     if(FUEL_PRICE>0) s.add("Cost",String("$")+fmtF(d.tripFuel_gal*FUEL_PRICE,2));
-    s.add("Range left",String("~")+String((int)d.range_mi)+" mi",d.fuelLeft_gal<LOW_FUEL_GAL?T_BAD:T_NORM);
+    s.add("Range left",String("~")+String((int)uDist(d.range_mi))+U_DIST,d.fuelLeft_gal<LOW_FUEL_GAL?T_BAD:T_NORM);
   } else {
     s.title="DRIVING"; s.nice="How you drove"; s.hero=String((int)roundf(d.eco)); s.unit="eco score";
     s.heroTone=d.eco>=80?T_GOOD:d.eco>=60?T_WARN:T_BAD;
@@ -416,7 +416,7 @@ static void displayStep(){
         if(mode==UI_SUMMARY) summaryScreen(i,sm,st);
         else renderScreen(id,sm,st,isRetro);
         if(shiftFlash) aaArc(115,5,0,360,st.flash);
-        if(overheat){ char b[16]; snprintf(b,sizeof(b),"%d C",(int)snap.coolant_c); st.alert("OVERHEAT",b); }
+        if(overheat){ char b[16]; snprintf(b,sizeof(b),"%d %s",(int)roundf(uTemp(snap.coolant_c)),U_TEMP); st.alert("OVERHEAT",b); }
         else if(i==1&&(int32_t)(dtcAlertUntil-now)>0&&snap.nDtc){
           String codes; for(int c=0;c<snap.nDtc&&c<3;c++){ if(c) codes+="  "; codes+=snap.dtc[c]; }
           st.alert("CHECK ENGINE",codes);

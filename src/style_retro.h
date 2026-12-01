@@ -105,7 +105,7 @@ static void renderCorollaScene(const CarData& d){
   spr.fillScreen(TFT_BLACK);
   const int horizonY=160;
   drawPerspectiveGrid(horizonY);
-  float mph=d.speed_kph*0.621371f;
+  float mph=uSpeed(d.speed_kph);   // in the display unit
   spr.setTextDatum(textdatum_t::middle_center); spr.setTextSize(4); spr.setTextColor(C(255,255,255));
   spr.drawString(String((int)roundf(mph)),120,60);
   int carX=(240-COROLLA_W)/2, carY=horizonY-COROLLA_H+2;
@@ -143,12 +143,12 @@ static void renderMPG(const CarData& d){
             ?constrain(d.speed_kph*7.103f/d.maf_g_s,0.0f,99.9f):0.0f;
   segArc(mpg,0,100,30,0.25f,0.6f,C(220,0,0),C(230,180,0),C(255,255,255),C(25,15,35));
   spr.drawCircle(120,120,87,C(180,180,180));
-  drawDialLabels(120,120,74,0,100,4,"",C(255,255,255));
+  if(!UNITS_METRIC) drawDialLabels(120,120,74,0,100,4,"",C(255,255,255));   // mpg dial numbers
   if(mph<1.0f||d.maf_g_s<0.1f)
     glowText("--",120,100,3,C(80,80,80),C(20,20,20));
   else
-    glowText(String((int)mpg),120,100,3,C(255,255,255),C(60,60,60));
-  glowText("MPG",120,130,1,C(255,255,255),C(60,60,60));
+    glowText(UNITS_METRIC?fmtF(uEcon(mpg),1):String((int)mpg),120,100,3,C(255,255,255),C(60,60,60));
+  glowText(UNITS_METRIC?"L/100KM":"MPG",120,130,1,C(255,255,255),C(60,60,60));
   modeDots(1,4);
 }
 static void renderSystems(const CarData& d){
@@ -156,12 +156,12 @@ static void renderSystems(const CarData& d){
   uint32_t tc=d.coolant_c<95?C(220,0,0):d.coolant_c<105?C(230,180,0):C(255,0,180);
   segArc(d.coolant_c,40,120,28,0.69f,0.81f,C(220,0,0),C(230,180,0),C(255,0,180),C(25,15,35));
   spr.drawCircle(120,120,87,tc);
-  drawDialLabels(120,120,74,40,120,4,"",C(255,255,255));
-  glowText(String((int)d.coolant_c),108,110,3,tc,C(30,30,0));
-  spr.drawCircle(140,97,4,tc);glowText("C",154,110,3,tc,C(30,30,0));
+  drawDialLabels(120,120,74,(int)uTemp(40),(int)uTemp(120),4,"",C(255,255,255));
+  glowText(String((int)roundf(uTemp(d.coolant_c))),108,110,3,tc,C(30,30,0));
+  spr.drawCircle(140,97,4,tc);glowText(U_TEMP,154,110,3,tc,C(30,30,0));
   glowText("ENGINE TEMP",120,143,1,C(150,100,0),C(30,20,0));
   spr.setTextSize(1);spr.setTextDatum(textdatum_t::middle_center);spr.setTextColor(C(80,60,80));
-  char iatbuf[16];snprintf(iatbuf,sizeof(iatbuf),"IAT %.0fC",d.iat_c);
+  char iatbuf[16];snprintf(iatbuf,sizeof(iatbuf),"IAT %.0f%s",uTemp(d.iat_c),U_TEMP);
   spr.drawString(iatbuf,120,195);
   modeDots(0,4);
 }
@@ -199,12 +199,12 @@ static void renderAvgMPG(const CarData& d){
   float display=constrain(d.avgMPG,0.0f,50.0f);
   segArc(display,0,50,30,0.25f,0.6f,C(220,0,0),C(230,180,0),C(255,255,255),C(25,15,35));
   spr.drawCircle(120,120,87,C(180,180,180));
-  drawDialLabels(120,120,74,0,50,5,"",C(255,255,255));
+  if(!UNITS_METRIC) drawDialLabels(120,120,74,0,50,5,"",C(255,255,255));
   if(d.avgMPG<=0)
     glowText("--",120,95,3,C(80,80,80),C(20,20,20));
   else
-    glowText(String((int)d.avgMPG),120,95,3,C(255,255,255),C(60,60,60));
-  glowText("AVG MPG",120,130,1,C(255,255,255),C(60,60,60));
+    glowText(UNITS_METRIC?fmtF(uEcon(d.avgMPG),1):String((int)d.avgMPG),120,95,3,C(255,255,255),C(60,60,60));
+  glowText(UNITS_METRIC?"AVG L/100KM":"AVG MPG",120,130,1,C(255,255,255),C(60,60,60));
   spr.setTextSize(1); spr.setTextDatum(textdatum_t::middle_center);
   spr.setTextColor(C(160,160,160));
   char buf[24];
@@ -271,9 +271,9 @@ static void renderShiftPattern(const CarData& d){
   // Info at bottom
   String gs=d.gear>0?"GEAR "+String(d.gear):"NEUTRAL";
   glowText(gs,120,198,2,C(255,140,0),C(70,35,0));
-  float mph=d.speed_kph*0.621371f;
+  float mph=uSpeed(d.speed_kph);
   spr.setTextSize(1);spr.setTextDatum(textdatum_t::middle_center);spr.setTextColor(C(80,50,30));
-  char sb[28];snprintf(sb,sizeof(sb),"%d mph  %d rpm",(int)mph,(int)d.rpm);
+  char sb[28];snprintf(sb,sizeof(sb),"%d %s  %d rpm",(int)mph,U_SPEED,(int)d.rpm);
   spr.drawString(sb,120,215);
   modeDots(2,4);
 }
@@ -307,14 +307,15 @@ static void renderOdometer(const CarData& d){
   spr.drawCircle(120,120,87,C(0,180,100));
   // Total tracked miles (committed miles + sub-0.1 accumulator)
   char ob[16];
-  snprintf(ob, sizeof(ob), "%ld", (long)d.odo_mi);
+  snprintf(ob, sizeof(ob), "%ld", (long)uDist(d.odo_mi));
   glowText(String(ob),120,82,3,C(255,255,255),C(40,40,40));
-  glowText("MILES TRACKED",120,115,1,C(255,255,255),C(40,40,40));
+  glowText(UNITS_METRIC?"KM TRACKED":"MILES TRACKED",120,115,1,C(255,255,255),C(40,40,40));
   spr.drawFastHLine(50,133,140,C(20,40,28));
   // Trip miles
   char tb[14];
-  if(d.trip_mi<100.0f) snprintf(tb,sizeof(tb),"%.2f mi",d.trip_mi);
-  else                 snprintf(tb,sizeof(tb),"%.1f mi",d.trip_mi);
+  float tr=uDist(d.trip_mi);
+  if(tr<100.0f) snprintf(tb,sizeof(tb),"%.2f%s",tr,U_DIST);
+  else          snprintf(tb,sizeof(tb),"%.1f%s",tr,U_DIST);
   glowText(String(tb),120,155,2,C(255,255,255),C(40,40,40));
   glowText("THIS TRIP",120,175,1,C(255,255,255),C(40,40,40));
   spr.setTextSize(1);spr.setTextDatum(textdatum_t::middle_center);spr.setTextColor(C(60,60,60));

@@ -80,6 +80,15 @@ static_assert(NUM_GEARS>=1&&NUM_GEARS<=6,"NUM_GEARS must be 1-6");
 #define HARD_ACCEL_G       0.28f
 #define HARD_BRAKE_G       0.35f
 
+// ── Units ────────────────────────────────────────────────────────────
+// Readings are kept in km/h, miles, gallons and °C inside; these only change what's shown.
+#ifndef UNITS_METRIC
+#define UNITS_METRIC       0      // 1 = km/h, km, litres, L/100 km   0 = mph, miles, gallons, mpg
+#endif
+#ifndef TEMP_FAHRENHEIT
+#define TEMP_FAHRENHEIT    0      // 1 = °F   0 = °C
+#endif
+
 // ── Display ──────────────────────────────────────────────────────────
 // SPI clock for the three GC9A01s. Sending one full screen takes ~23 ms at
 // 40 MHz, ~12 ms at 80 MHz. Try 80000000; if you see speckles, stripes or

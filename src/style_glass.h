@@ -172,13 +172,13 @@ namespace glass {
 
   // ── Centre: speed + Corolla with floor reflection ──────────────────
   static void speedScene(const CarData& d){
-    float mph=d.speed_kph*0.621371f;
-    GaugeSpec g; g.val=mph; g.mn=0; g.mx=120;
+    float mph=uSpeed(d.speed_kph);   // in the display unit
+    GaugeSpec g; g.val=mph; g.mn=0; g.mx=SPEED_FULL;
     g.stops[0]=TEAL; g.stops[1]=BLUE; g.stops[2]=PURPLE;
-    background(BLUE,TEAL,grad3(g.stops,clamp01(mph/120)));
+    background(BLUE,TEAL,grad3(g.stops,clamp01(mph/SPEED_FULL)));
     arcGauge(g,111,4,5);
     hero(String((int)roundf(mph)),70,false,WHITE,180,true);
-    trackedText("MPH",120,106,&fonts::DejaVu9,TXT2,3);
+    trackedText(U_SPEED_CAP,120,106,&fonts::DejaVu9,TXT2,3);
     const int carX=(240-COROLLA_W)/2, carY=120, floorY=carY+COROLLA_H;
     // floor line, fading at the ends
     for(int x=24;x<216;x++){
@@ -222,7 +222,7 @@ namespace glass {
     glow((int)kx,(int)ky,16,WHITE,90);
     spr.fillSmoothCircle((int)kx,(int)ky,6,WHITE);
     textAt(ordinal(d.gear),120,197,&fonts::DejaVu18,WHITE);
-    char sb[28]; snprintf(sb,sizeof(sb),"%d mph   %d rpm",(int)(d.speed_kph*0.621371f),(int)d.rpm);
+    char sb[28]; snprintf(sb,sizeof(sb),"%d %s   %d rpm",(int)uSpeed(d.speed_kph),U_SPEED,(int)d.rpm);
     textAt(sb,120,213,&fonts::DejaVu9,TXT2);
     pageDots();
   }
@@ -231,8 +231,8 @@ namespace glass {
     background(rgb(40,200,140),BLUE,MINT);
     GaugeSpec g; arcGauge(g,102,9,6,false);
     trackedText("ODOMETER",120,64,&fonts::DejaVu9,TXT2,2);
-    hero(fmtThousands((long)d.odo_mi),100,false,WHITE,176);
-    textAt("miles",120,130,&fonts::DejaVu12,TXT2);
+    hero(fmtThousands((long)uDist(d.odo_mi)),100,false,WHITE,176);
+    textAt(U_DIST_WORD,120,130,&fonts::DejaVu12,TXT2);
     char tb[24]; snprintf(tb,sizeof(tb),d.trip_mi<100?"Trip  %.2f mi":"Trip  %.1f mi",d.trip_mi);
     spr.setFont(&fonts::DejaVu12); int w=spr.textWidth(tb)+28;
     pill(120,166,w,24); textAt(tb,120,166,&fonts::DejaVu12,WHITE);
