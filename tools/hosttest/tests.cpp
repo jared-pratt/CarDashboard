@@ -322,6 +322,42 @@ static void testLink(){
   g_elm=&car;
 }
 
+static void testAdapters(){
+  puts("[ble] any BLE OBD adapter: GATT layouts, crowded scans, remembered adapter");
+  auto fresh=[&](){ g_nvs.clear(); car=FakeCar(); g_elm=&car; obd=OBDReader(); };
+  auto ok=[&](){ return obd.begin()&&obd.read(P_RPM)&&!isnan(obd.val[P_RPM]); };
+  // Vgate vLinker / Veepeak: service 18F0, notify on 2AF0, write (with response only) on 2AF1
+  fresh(); car.advName="IOS-Vlink"; car.advSvc=fu("18f0");
+  car.gatt={{{fu("18f0"),{{fu("2af0"),true,false,false},{fu("2af1"),false,true,false}}}}};
+  CHECK(ok()&&car.writesWithResponse>0&&car.writesNoResponse==0,"Vgate-style 18F0 adapter, separate write characteristic with response");
+  // Vgate iCar Pro: vendor 128-bit service, one characteristic
+  fresh(); car.advName="Android-Vlink";
+  car.gatt={{{"e7810a71-73ae-499d-8c15-faa9aef0c3f2",{{"bef8d6c9-9c21-4c9e-b632-bd58c1009f9f",true,true,true}}}}};
+  CHECK(ok(),"iCar-style vendor service");
+  // FFF0 clone that writes on FFF2 and notifies on FFF1
+  fresh(); car.advName="OBDII"; car.gatt={{{fu("fff0"),{{fu("fff1"),true,false,false},{fu("fff2"),false,true,true}}}}};
+  CHECK(ok()&&car.writesNoResponse>0,"FFF0 clone with FFF1 notify + FFF2 write");
+  // unknown layout: found by name, serial characteristic found by looking through the services
+  fresh(); car.advName="ELM327 v1.5";
+  car.gatt={{{fu("1800"),{{fu("2a00"),false,true,false}}},{"49535343-fe7d-4ae5-8fa9-9fafd205e455",{{"49535343-1e4d-4bd9-ba61-23c647249616",true,true,true}}}}};
+  CHECK(ok(),"unknown service layout: notify + write characteristic found by looking");
+  // crowded: headphones louder, a neighbour's adapter weaker, ours in between → ours
+  fresh(); car.others={{"AirPods Pro","11:11:11:11:11:11","",-35},{"OBDII","22:22:22:22:22:22",fu("fff0"),-88}};
+  CHECK(ok()&&car.connectedTo=="aa:bb:cc:dd:ee:ff","crowded scan: picks the nearer OBD adapter, ignores headphones");
+  { Preferences p; p.begin("carcoach",true); CHECK(String(p.getString("obd_addr",""))=="aa:bb:cc:dd:ee:ff","adapter remembered after a good connection"); p.end(); }
+  // next time ours is weaker than the neighbour's, but it's the one we used: still ours, scan stops early
+  obd=OBDReader(); car.advRssi=-92; car.others={{"OBDII","22:22:22:22:22:22",fu("fff0"),-50},{"Phone","33:33:33:33:33:33","",-40}};
+  bool c=ok(); CHECK(c&&car.connectedTo=="aa:bb:cc:dd:ee:ff"&&BLEDevice::getScan()->seen<3,"remembered adapter wins over a stronger stranger (scan stopped after %d)",BLEDevice::getScan()->seen);
+  // nothing that looks like an adapter
+  fresh(); car.advertising=false; car.others={{"AirPods Pro","11:11:11:11:11:11","",-35},{"","44:44:44:44:44:44","",-50}};
+  CHECK(!obd.begin()&&obd.link==OBDReader::LINK_SCAN,"no adapter in range: keeps searching");
+  // score function directly
+  String none[1];
+  CHECK(obdAdapterScore("OBDBLE","x",none,0,-60,"")>0&&obdAdapterScore("JBL Flip 5","x",none,0,-30,"")==0,"name hints: OBDBLE yes, speaker no");
+  String sv[1]={String("fff0")};
+  CHECK(obdAdapterScore("",String("x"),sv,1,-60,"")>=1000,"short 16-bit service UUID in an advertisement recognised");
+  fresh();
+}
 // rpm per km/h in each simulated gear: the profile's table on a manual, a typical 5-speed otherwise
 static float simRatio(int g){
   static const float R[]={13.4f,7.6f,5.2f,3.9f,3.2f};
@@ -608,6 +644,7 @@ int main(int argc,char** argv){
   testAdapterQuirks();
   testDTC();
   testLink();
+  testAdapters();
   testDrive();
   testDtcClearFlow();
   testUptime();

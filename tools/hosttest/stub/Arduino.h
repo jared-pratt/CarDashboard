@@ -78,6 +78,8 @@ public:
   String substring(unsigned a,unsigned b) const { if(a>=s.size()||b<=a) return String(); return String(s.substr(a,b-a)); }
   void replace(const char* a,const char* b){ std::string f(a),t(b); if(f.empty()) return; size_t p=0; while((p=s.find(f,p))!=std::string::npos){ s.replace(p,f.size(),t); p+=t.size(); } }
   void toUpperCase(){ for(auto& c:s) c=toupper(c); }
+  void toLowerCase(){ for(auto& c:s) c=tolower(c); }
+  bool operator!=(const String& o) const { return s!=o.s; }
   void trim(){ size_t a=s.find_first_not_of(" \t\r\n"); if(a==std::string::npos){ s.clear(); return; } size_t b=s.find_last_not_of(" \t\r\n"); s=s.substr(a,b-a+1); }
   bool startsWith(const char* p) const { return s.rfind(p,0)==0; }
 };
@@ -99,4 +101,6 @@ struct Preferences {
   size_t putFloat(const char* k,float v){ return put<float>(k,'f',v); }
   size_t putInt(const char* k,int32_t v){ return put<int32_t>(k,'i',v); }
   size_t putUChar(const char* k,uint8_t v){ return put<uint8_t>(k,'u',v); }
+  String getString(const char* k,const String& d=String()){ auto it=g_nvs.find(ns+"/"+k); if(it==g_nvs.end()||it->second.type!='S') return d; return String(std::string(it->second.b.begin(),it->second.b.end()).c_str()); }
+  size_t putString(const char* k,const String& v){ NvsEntry e; e.type='S'; e.b.assign(v.c_str(),v.c_str()+v.length()); g_nvs[ns+"/"+k]=e; g_nvsWrites++; return v.length(); }
 };

@@ -7,11 +7,47 @@
 #include <BLERemoteService.h>
 #include <BLERemoteCharacteristic.h>
 #include <esp_gap_ble_api.h>
+#include <Preferences.h>
+#include <ctype.h>
 #include "config.h"
 
-#define ELM327_BT_NAME    "OBDBLE"
-#define OBD_SERVICE_UUID  "0000fff0-0000-1000-8000-00805f9b34fb"
-#define OBD_CHAR_UUID     "0000fff1-0000-1000-8000-00805f9b34fb"
+// ── Finding the adapter ──────────────────────────────────────────────
+// Works with Bluetooth LE ELM327 adapters (most cheap clones, Vgate vLinker/iCar, Veepeak, …).
+// Classic-Bluetooth-only adapters can't be used: the ESP32 build runs BLE only (RAM).
+// Each device seen in the scan gets a score; the best one wins:
+//   OBD_ADAPTER_NAME (config.h) exact match  > the adapter used last time (saved)
+//   > anything that advertises a known OBD service or has an adapter-like name (OBD, ELM, vLink, …),
+//     nearest first, so a neighbour's adapter in the next car loses.
+#define OBD_UUID(x) "0000" x "-0000-1000-8000-00805f9b34fb"
+struct ObdGatt { const char* svc; const char* notify; const char* write; const char* label; };
+static const ObdGatt OBD_GATTS[]={
+  {OBD_UUID("fff0"),OBD_UUID("fff1"),OBD_UUID("fff2"),"FFF0"},          // most clones (some write to FFF1 as well)
+  {OBD_UUID("ffe0"),OBD_UUID("ffe1"),OBD_UUID("ffe1"),"FFE0"},          // HM-10 style modules
+  {OBD_UUID("18f0"),OBD_UUID("2af0"),OBD_UUID("2af1"),"18F0"},          // Vgate vLinker, Veepeak, newer clones
+  {"e7810a71-73ae-499d-8c15-faa9aef0c3f2","bef8d6c9-9c21-4c9e-b632-bd58c1009f9f",
+   "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f","Vgate iCar"},
+};
+static const char* const OBD_NAME_HINTS[]={"OBD","ELM","VLINK","V-LINK","VGATE","VEEPEAK","ICAR","KONNWEI","OBDLINK","CAN-BUS","SCAN TOOL"};
+static String lowerStr(String s){ s.toLowerCase(); return s; }
+static bool sameUuid(const String& a,const char* b){
+  String x=lowerStr(a), y=lowerStr(String(b));
+  if(x==y) return true;
+  if(x.length()<=8&&y.length()==36){ while(x.length()<8) x="0"+x; return y.startsWith(x); }   // 16/32-bit short form
+  return false;
+}
+// 0 = not an OBD adapter. svcs: service UUIDs in the advertisement.
+static int obdAdapterScore(const String& name,const String& addr,const String* svcs,int nSvc,int rssi,const String& remembered){
+  int sig=constrain(rssi+100,0,99);                    // -100..-1 dBm → 0..99
+  if(strlen(OBD_ADAPTER_NAME)&&name==OBD_ADAPTER_NAME) return 10000+sig;
+  if(remembered.length()&&lowerStr(addr)==lowerStr(remembered)) return 5000+sig;
+  if(strlen(OBD_ADAPTER_NAME)) return 0;               // a name was set: only that one (or the remembered one)
+  bool svc=false, hint=false;
+  for(int i=0;i<nSvc;i++) for(auto& g:OBD_GATTS) if(sameUuid(svcs[i],g.svc)) svc=true;
+  String up=name; up.toUpperCase();
+  for(auto h:OBD_NAME_HINTS) if(up.indexOf(h)>=0) hint=true;
+  if(!svc&&!hint) return 0;
+  return 1000+sig+(svc?5:0)+(hint?5:0);                // among adapters, the nearest (strongest signal) wins
+}
 
 #if OBD_DEBUG
   #define OBD_LOG(...) Serial.printf(__VA_ARGS__)
@@ -85,7 +121,8 @@ public:
   }
   bool begin(){
     Serial.println(); Serial.println("===== BLE OBD START =====");
-    Serial.printf("Looking for BLE OBD device named: %s\n",ELM327_BT_NAME);
+    if(strlen(OBD_ADAPTER_NAME)) Serial.printf("Looking for BLE OBD adapter named: %s\n",OBD_ADAPTER_NAME);
+    else Serial.println("Looking for any BLE OBD adapter");
     initBLE();
     link=LINK_SCAN;
     if(!_findDevice()){Serial.println("BLE scan failed.");connected=false;return false;}
@@ -95,6 +132,11 @@ public:
     link=LINK_INIT;
     connected=_init();
     noPrompt=0;
+    if(connected){                                   // remember it: next time it's picked straight away
+      Preferences p; p.begin("carcoach",false);
+      if(p.getString("obd_addr","")!=_addr){ p.putString("obd_addr",_addr); Serial.printf("Remembered adapter %s\n",_addr.c_str()); }
+      p.end();
+    }
     if(connected){
       for(int i=0;i<P_COUNT;i++){ fails[i]=0; tried[i]=0; }
       _detectSupported();
@@ -257,6 +299,10 @@ private:
   BLEClient* _client=nullptr;
   BLERemoteCharacteristic* _writeChar=nullptr;
   BLERemoteCharacteristic* _notifyChar=nullptr;
+  bool _writeResp=false;          // the write characteristic only takes writes with response
+  uint8_t _addrType=0;            // BLE address type from the advertisement (public / random)
+  String _adapterName;
+  void _write(const char* t,size_t n){ _writeChar->writeValue((uint8_t*)t,n,_writeResp); }
   String _addr,_warmup;
   uint8_t multiMiss=0, suffixMiss=0, _connFails=0;
   String _lastReply;
@@ -331,26 +377,59 @@ private:
   }
 
   bool _findDevice(){
+    struct Best { String addr, name; int score=0; uint8_t type=0; };
     class ScanCb:public BLEAdvertisedDeviceCallbacks{
     public:
-      String* dest;bool found=false;
+      Best best; String remembered; volatile bool sure=false;
       void onResult(BLEAdvertisedDevice d)override{
-        if(!found&&d.haveName()&&String(d.getName().c_str())==ELM327_BT_NAME){
-          *dest=String(d.getAddress().toString().c_str());found=true;BLEDevice::getScan()->stop();
-        }
+        String name=d.haveName()?String(d.getName().c_str()):String(""), addr=String(d.getAddress().toString().c_str());
+        String svcs[4]; int n=0;
+        for(int i=0;i<d.getServiceUUIDCount()&&n<4;i++) svcs[n++]=String(d.getServiceUUID(i).toString().c_str());
+        int sc=obdAdapterScore(name,addr,svcs,n,d.haveRSSI()?d.getRSSI():-90,remembered);
+        if(sc>best.score){ best.addr=addr; best.name=name; best.score=sc; best.type=(uint8_t)d.getAddressType(); }
+        if(sc>=5000&&!sure){ sure=true; BLEDevice::getScan()->stop(); }   // configured name / last adapter: no need to keep looking
       }
     };
     // static: the BLE stack can deliver a late advertisement after start()
     // returns, so the callback object must outlive this function
-    static ScanCb cb; cb.dest=&_addr; cb.found=false;
+    static ScanCb cb; cb.best=Best(); cb.sure=false;
+    { Preferences p; p.begin("carcoach",true); cb.remembered=p.getString("obd_addr",""); p.end(); }
     BLEScan* scan=BLEDevice::getScan();
     scan->setAdvertisedDeviceCallbacks(&cb,false);
     scan->setActiveScan(true);scan->setInterval(100);scan->setWindow(99);
-    Serial.println("Scanning for OBDBLE...");
+    Serial.println("Scanning for a BLE OBD adapter...");
     scan->start(6,false);scan->clearResults();
-    if(cb.found)Serial.printf("Found at %s\n",_addr.c_str());
-    else         Serial.println("OBDBLE not found.");
-    return cb.found;
+    if(!cb.best.score){ Serial.println("No OBD adapter found."); return false; }
+    _addr=cb.best.addr; _adapterName=cb.best.name; _addrType=cb.best.type;
+    Serial.printf("Picked \"%s\" %s (score %d)\n",_adapterName.c_str(),_addr.c_str(),cb.best.score);
+    return true;
+  }
+
+  static bool _canW(BLERemoteCharacteristic* c){ return c&&(c->canWrite()||c->canWriteNoResponse()); }
+  static bool _canN(BLERemoteCharacteristic* c){ return c&&(c->canNotify()||c->canIndicate()); }
+  // Known layouts first, then any service with a notify + a write characteristic.
+  bool _pickGatt(){
+    for(auto& g:OBD_GATTS){
+      BLERemoteService* svc=_client->getService(BLEUUID(g.svc)); if(!svc) continue;
+      BLERemoteCharacteristic* n=svc->getCharacteristic(BLEUUID(g.notify));
+      BLERemoteCharacteristic* w=svc->getCharacteristic(BLEUUID(g.write));
+      if(!_canN(n)) continue;
+      if(!_canW(w)) w=_canW(n)?n:nullptr;
+      if(!w) continue;
+      _notifyChar=n; _writeChar=w; Serial.printf("OBD service %s (%s)\n",g.label,n==w?"one characteristic":"separate write");
+      return true;
+    }
+    auto* svcs=_client->getServices();
+    if(svcs) for(auto& sp:*svcs){
+      String u=lowerStr(String(sp.first.c_str()));
+      if(sameUuid(u,OBD_UUID("1800"))||sameUuid(u,OBD_UUID("1801"))||sameUuid(u,OBD_UUID("180a"))) continue;  // GAP, GATT, device info
+      auto* chars=sp.second->getCharacteristics(); if(!chars) continue;
+      BLERemoteCharacteristic *n=nullptr,*w=nullptr;
+      for(auto& cp:*chars){ if(!n&&_canN(cp.second)) n=cp.second; if(!w&&_canW(cp.second)) w=cp.second; }
+      if(n&&_canW(n)) w=n;                               // one characteristic for both, like most clones
+      if(n&&w){ _notifyChar=n; _writeChar=w; Serial.printf("OBD service %s (found by looking)\n",sp.first.c_str()); return true; }
+    }
+    return false;
   }
 
   bool _connect(){
@@ -360,18 +439,12 @@ private:
     if(!_client||_connFails>=3){ _client=BLEDevice::createClient(); _connFails=0; }
     else if(_client->isConnected()) _client->disconnect();
     Serial.printf("Connecting to %s...\n",_addr.c_str());
-    if(!_client->connect(BLEAddress(_addr.c_str()))){Serial.println("client->connect() failed.");_connFails++;return false;}
+    if(!_client->connect(BLEAddress(_addr.c_str()),(esp_ble_addr_type_t)_addrType)){Serial.println("client->connect() failed.");_connFails++;return false;}
     _connFails=0;
     Serial.println("Connected. Locating OBD service...");
     _writeChar=nullptr;_notifyChar=nullptr;
-    BLERemoteService* svc=_client->getService(BLEUUID(OBD_SERVICE_UUID));
-    if(!svc){Serial.println("OBD service (FFF0) not found.");return false;}
-    BLERemoteCharacteristic* ch=svc->getCharacteristic(BLEUUID(OBD_CHAR_UUID));
-    if(!ch){Serial.println("OBD characteristic (FFF1) not found.");return false;}
-    if(!ch->canWrite()&&!ch->canWriteNoResponse()){Serial.println("FFF1 is not writable.");return false;}
-    if(!ch->canNotify()){Serial.println("FFF1 does not support notify.");return false;}
-    _writeChar=_notifyChar=ch;
-    Serial.println("Using FFF1 for write + notify.");
+    if(!_pickGatt()){ Serial.println("No serial (notify + write) characteristic found: not an ELM327 adapter?"); return false; }
+    _writeResp=!_writeChar->canWriteNoResponse();
     _notifyChar->registerForNotify(notifyCallback);
     // Ask the adapter for the shortest BLE connection interval (7.5-15 ms): every request and every
     // reply waits for the next connection event, so this cuts dead time off each one.
@@ -394,7 +467,7 @@ private:
     // Its answer is also the 01-20 supported-PID bitmap.
     Serial.println("Waiting for protocol detection...");
     _rxClear();
-    _writeChar->writeValue((uint8_t*)"0100\r",5,false);
+    _write("0100\r",5);
     _waitPrompt(10000);
     _warmup=_rxTake();
     _rxClear();
@@ -451,7 +524,7 @@ private:
     uint32_t t0=millis();
     _rxClear();
     OBD_LOG("CMD: %s",txt);
-    _writeChar->writeValue((uint8_t*)txt,strlen(txt),false);
+    _write(txt,strlen(txt));
     bool done=_waitPrompt(timeout_ms);
     if(!done) done=_waitPrompt(600);          // late answer: let it finish rather than interrupt it
     if(!done){                                // still busy? if it's searching for the car's protocol, that's not a hang

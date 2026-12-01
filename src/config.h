@@ -38,6 +38,9 @@
 #define PID_TEST    0
 // Print every ELM327 command/response to Serial (slows polling a little)
 #define OBD_DEBUG   0
+// OBD adapter: leave "" to find any BLE ELM327 adapter (the one used last time is preferred).
+// Set its Bluetooth name (e.g. "OBDBLE", "IOS-Vlink") to only ever connect to that one.
+#define OBD_ADAPTER_NAME   ""
 // Auto-detected polling speed-ups (response-count suffix, multi-PID requests).
 // Set 0 if your adapter misbehaves with them.
 #define OBD_FAST_MODES 1

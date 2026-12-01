@@ -42,6 +42,9 @@ Car-specific settings (gearing, tire size, engine, tank, odometer) live in a pro
 `cars/generic_manual.h` or `cars/generic_automatic.h`, fill it in, and point `CAR_PROFILE` at it.
 Automatics get no gear display (a torque converter slips, so rpm ÷ speed doesn't identify the gear).
 Host tests for another profile: `CAR=generic_manual ./tools/hosttest/run.sh`.
+OBD adapter: any Bluetooth LE ELM327 adapter is found automatically (clones, Vgate vLinker/iCar, Veepeak…);
+the one used last time is preferred, and `OBD_ADAPTER_NAME` in `config.h` pins it to one name. Classic-Bluetooth-only
+adapters don't work (the ESP32 runs BLE only).
 Units: `UNITS_METRIC` (km/h, km, litres, L/100 km) and `TEMP_FAHRENHEIT` in `config.h`.
 
 ## Setup notes
